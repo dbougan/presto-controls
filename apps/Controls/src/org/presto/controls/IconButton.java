@@ -6,34 +6,27 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
 
-/** A line icon above a word, gray on black. The music controls and the gear are icons only. */
+/** Line icons with a touch target of at least 48 dp. */
 final class IconButton extends View {
     enum Icon {
-        MUSIC, LIGHTS, SETTINGS, PREVIOUS, PLAY, PAUSE, NEXT, POWER, CLOSE, HEART;
-
-        boolean word() { return compareTo(LIGHTS) <= 0; }
+        MUSIC, LIGHTS, SETTINGS, PREVIOUS, PLAY, PAUSE, NEXT, POWER, CLOSE, HEART
     }
 
     private final Icon icon;
-    private final String label;
     private final float size;
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean lit;
-    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     IconButton(Context c, Icon icon, String label, float sizePx, int color, Runnable action) {
         super(c);
         this.icon = icon;
-        this.label = label;
         this.size = sizePx;
         line.setColor(color);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
         line.setStrokeWidth(sizePx / 18);
-        text.setColor(color);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(sizePx * 0.3f);
         setContentDescription(label);
         setOnClickListener(v -> { KioskActivity.tick(v); action.run(); });
     }
@@ -42,7 +35,6 @@ final class IconButton extends View {
     void setColor(int color, boolean lit) {
         if (line.getColor() == color && this.lit == lit) return;
         line.setColor(color);
-        text.setColor(color);
         glow.setColor(color & 0x00ffffff | 0x2e000000); // a faint disc of the same color
         this.lit = lit;
         invalidate();
@@ -50,7 +42,7 @@ final class IconButton extends View {
 
     @Override
     protected void onMeasure(int w, int h) {
-        int side = (int) (size * (icon.word() ? 2.2f : 1.8f));
+        int side = (int) (size * 1.8f);
         side = Math.max(side, Math.round(48 * getResources().getDisplayMetrics().density));
         setMeasuredDimension(resolveSize(side, w), resolveSize(side, h));
     }
@@ -79,7 +71,7 @@ final class IconButton extends View {
     @Override
     protected void onDraw(Canvas g) {
         float s = size;
-        g.translate(getWidth() / 2f, getHeight() / 2f - (icon.word() ? s * 0.25f : 0)); // icon centre
+        g.translate(getWidth() / 2f, getHeight() / 2f); // icon centre
         switch (icon) {
             case MUSIC: {
                 g.drawCircle(-s * 0.27f, s * 0.32f, s * 0.14f, line);
@@ -148,6 +140,5 @@ final class IconButton extends View {
                 break;
             }
         }
-        if (icon.word()) g.drawText(label, 0, s * 0.88f, text);
     }
 }

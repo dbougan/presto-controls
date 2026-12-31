@@ -96,6 +96,7 @@ public final class HomeActivity extends KioskActivity {
 
         LinearLayout sound = column();
         LinearLayout head = row();
+        head.addView(new IconButton(this, IconButton.Icon.MUSIC, "Open music", dp(27), TEXT, this::openMusic));
         TextView heading = label("Music  ›", 23, TEXT);
         heading.setMinHeight(dp(50));
         tap(heading, this::openMusic);
@@ -118,7 +119,7 @@ public final class HomeActivity extends KioskActivity {
     private void refreshMusic() {
         playback.removeAllViews();
         if (music.on()) {
-            playback.addView(NowPlaying.bar(this, music, false, this::openMusic));
+            playback.addView(NowPlaying.bar(this, music, this::openMusic));
         } else if (music.starting()) {
             playback.addView(label("Starting " + music.name() + "…", 17, TEXT));
             playback.addView(action("Cancel", music::stop));
@@ -130,7 +131,8 @@ public final class HomeActivity extends KioskActivity {
             }
             List<Music.Playlist> lists = music.playlists();
             if (lists.isEmpty()) {
-                TextView search = action("Search Spotify", this::openMusic);
+                TextView search = action("Search Spotify", () -> startActivity(new Intent(this, MusicActivity.class)
+                        .putExtra("search", true)));
                 search.setBackground(tile(false));
                 playback.addView(search);
             } else {

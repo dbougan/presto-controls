@@ -60,8 +60,9 @@ public final class MusicService extends Service {
     static final int COVER = 14;
     private final ExecutorService covers = Executors.newSingleThreadExecutor();
     private final Runnable timerExpired = this::stopMusic;
-    private long deadline, measured;
-    private boolean endOfSong, shuffle, changingMode;
+    private final SleepTimer sleep = new SleepTimer();
+    private long measured;
+    private boolean shuffle, changingMode;
     private int duration, position, repeat;
     private String problem = "", modeError = "";
 
@@ -87,7 +88,6 @@ public final class MusicService extends Service {
     private Bitmap art;
     private boolean songSeen;        // a song was asked for and has come; what follows it counts too
     private static final String PLAYLIST = "spotify:playlist:[A-Za-z0-9]{10,40}", SONG = "spotify:track:[A-Za-z0-9]{10,40}";
-    private boolean skipFirst;       // started silently: skip the playlist's first song, then turn the sound up
     private boolean asked;           // Spotify took this start's play request: its states count from now
     private volatile int generation; // a newer start makes answers to an older one void
     private boolean restarting;      // this process is about to end, on purpose
@@ -98,6 +98,9 @@ public final class MusicService extends Service {
 
     private final Runnable startTimeout = () -> fail("no music after " + START_TIMEOUT_MS / 1000 + " s");
     private final Runnable pausedTooLong = this::stopMusic;
+    private final Runnable resumeAfterDrop = () -> {
+        if (phase.equals(PAUSED)) js("player.resume()");
+    };
     private final Runnable quit = () -> System.exit(0);
 
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
@@ -105,6 +108,7 @@ public final class MusicService extends Service {
         public void onReceive(Context c, Intent i) {
             if (!phase.equals(PLAYING)) return;
             Log.i(TAG, "speaker gone, pausing");
+            ui.removeCallbacks(resumeAfterDrop);
             droppedAt = SystemClock.elapsedRealtime();
             js("player.pause()"); // never over the phone's own speaker mid-song
         }
@@ -122,7 +126,7 @@ public final class MusicService extends Service {
             droppedAt = 0;
             if (!soon) return;
             Log.i(TAG, "speaker back, going on");
-            ui.postDelayed(() -> js("player.resume()"), 1000);
+            ui.postDelayed(resumeAfterDrop, 1000);
         }
     };
 
@@ -159,6 +163,7 @@ public final class MusicService extends Service {
                 if (!restarting) play(m.getData().getString("uri"), m.getData().getString("name", "")); // else Music asks the next process
                 break;
             case TOGGLE:
+                ui.removeCallbacks(resumeAfterDrop);
                 droppedAt = 0; // someone decided; the speaker coming back changes nothing
                 js(phase.equals(PLAYING) ? "player.pause()" : "player.resume()");
                 break;
@@ -180,20 +185,15 @@ public final class MusicService extends Service {
 
     // The timer belongs to the player process, so leaving Music never cancels it.
     private void timer(int minutes) {
-        ui.removeCallbacks(timerExpired);
-        endOfSong = minutes == -1;
-        deadline = minutes > 0 ? SystemClock.elapsedRealtime() + Math.min(120, minutes) * 60_000L : 0;
+        sleep.set(minutes, SystemClock.elapsedRealtime());
         scheduleTimer();
         tell();
     }
 
     private void scheduleTimer() {
         ui.removeCallbacks(timerExpired);
-        if (deadline > 0) ui.postDelayed(timerExpired, Math.max(0, deadline - SystemClock.elapsedRealtime()));
-        else if (endOfSong && phase.equals(PLAYING) && duration > 0) {
-            long left = duration - position - (SystemClock.elapsedRealtime() - measured);
-            ui.postDelayed(timerExpired, Math.max(0, left));
-        }
+        long delay = sleep.delay(SystemClock.elapsedRealtime(), phase.equals(PLAYING), duration, position, measured);
+        if (delay >= 0) ui.postDelayed(timerExpired, delay);
     }
 
     private void changeMode(boolean changeShuffle) {
@@ -229,7 +229,7 @@ public final class MusicService extends Service {
 
     /**
      * Spotify's songs and playlists for words typed on the phone: up to 10
-     * of each (Spotify refused 20, 2026-12-22), songs first, play only. The
+     * of each (Spotify refused 20, 2026-12-22), songs first. The
      * answer goes to who asked: id, and
      * either "error" or the lists names, owners (a song's artists), uris and
      * covers (an image address or "").
@@ -347,8 +347,8 @@ public final class MusicService extends Service {
         b.putBoolean("changingMode", changingMode);
         b.putBoolean("shuffle", shuffle);
         b.putInt("repeat", repeat);
-        b.putLong("deadline", deadline);
-        b.putBoolean("endOfSong", endOfSong);
+        b.putLong("deadline", sleep.deadline);
+        b.putBoolean("endOfSong", sleep.endOfSong);
         b.putInt("position", position);
         b.putLong("measured", measured);
         b.putInt("duration", duration);
@@ -381,11 +381,12 @@ public final class MusicService extends Service {
     private void play(String uri, String called) {
         if (uri == null || !uri.matches(PLAYLIST) && !uri.matches(SONG)) return;
         foreground();
-        if (endOfSong) stopEndTimer();
+        if (sleep.endOfSong) clearTimer();
         problem = modeError = "";
         changingMode = false;
         wanted = uri;
         name = called;
+        ui.removeCallbacks(resumeAfterDrop);
         generation++;
         clearSong();
         droppedAt = 0;
@@ -401,7 +402,7 @@ public final class MusicService extends Service {
     }
 
     /**
-     * A playlist: shuffled, repeating, from a random song. A song: that song,
+     * Playlists start in order with repeat off. A song starts with that song,
      * then its artist's most played songs, repeating (decided 2026-12-22:
      * Spotify's own Autoplay doesn't follow in this player, and new apps get
      * no recommendations). If those can't be had, the song alone.
@@ -410,11 +411,9 @@ public final class MusicService extends Service {
         final String dev = device, uri = wanted;
         final int gen = generation;
         final boolean song = uri.matches(SONG);
-        skipFirst = !song;
         songSeen = false;
         asked = false;
         step = song ? "asking for the song" : "asking for the playlist";
-        js(song ? "player.setVolume(1)" : "player.setVolume(0)");
         net.execute(() -> {
             try {
                 if (song) {
@@ -441,8 +440,8 @@ public final class MusicService extends Service {
                 retry(() -> account.api("PUT", "/me/player/play?device_id=" + dev, new JSONObject()
                         .put("context_uri", uri).put("offset", new JSONObject().put("position", 0))));
                 if (gen != generation) return;
-                retry(() -> account.api("PUT", "/me/player/shuffle?state=true&device_id=" + dev, null));
-                retry(() -> account.api("PUT", "/me/player/repeat?state=context&device_id=" + dev, null));
+                retry(() -> account.api("PUT", "/me/player/shuffle?state=false&device_id=" + dev, null));
+                retry(() -> account.api("PUT", "/me/player/repeat?state=off&device_id=" + dev, null));
                 ui.post(() -> {
                     if (gen != generation || !phase.equals(STARTING)) return;
                     asked = true;
@@ -501,8 +500,8 @@ public final class MusicService extends Service {
         }
     }
 
-    private void stopEndTimer() {
-        endOfSong = false;
+    private void clearTimer() {
+        sleep.set(0, 0);
         ui.removeCallbacks(timerExpired);
     }
 
@@ -569,9 +568,9 @@ public final class MusicService extends Service {
         // sMediaCryptoDeferrer; seen 2026-12-16). So a start that didn't get
         // to playing ends the process; Music binds to a new one.
         restarting = web != null && phase.equals(STARTING);
+        ui.removeCallbacks(resumeAfterDrop);
         generation++;
-        deadline = 0;
-        stopEndTimer();
+        clearTimer();
         droppedAt = 0;
         ui.removeCallbacks(startTimeout);
         closePlayer();
@@ -729,17 +728,10 @@ public final class MusicService extends Service {
             songSeen = true;
         } else if (!wanted.equals(s.optString("context"))) return; // still the playlist before
         if (phase.equals(STARTING) && !asked) return; // from before our request, maybe another device's
-        if (skipFirst) {
-            if (paused) return;
-            skipFirst = false;
-            step = "loading a random song";
-            js("player.nextTrack().then(() => player.setVolume(1))");
-            return;
-        }
         if (phase.equals(STARTING) && paused) return;
         ui.removeCallbacks(startTimeout);
         if (phase.equals(STARTING)) report("playing", "", false);
-        if (endOfSong && !track.isEmpty() && !track.equals(uri)) {
+        if (sleep.trackEnded(track, uri)) {
             stopMusic();
             return;
         }

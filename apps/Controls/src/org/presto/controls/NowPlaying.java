@@ -1,6 +1,6 @@
 package org.presto.controls;
 
-import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -17,12 +17,11 @@ final class NowPlaying {
 
     private NowPlaying() {}
 
-    /** Small: cover, title, artist, and the buttons below, with an X in the top right corner that stops
-     *  the music. In one row: the song, the buttons. 15 dp wider on both sides than it looks, for the X. */
-    static View bar(KioskActivity a, Music m, boolean oneRow, Runnable open) {
+    /** Song details and transport on Home. */
+    static View bar(KioskActivity a, Music m, Runnable open) {
         LinearLayout song = new LinearLayout(a);
         song.setGravity(Gravity.CENTER_VERTICAL);
-        song.setOnClickListener(v -> open.run());
+        a.tap(song, open);
         song.setContentDescription("Open the player");
         song.addView(cover(a, m), new LinearLayout.LayoutParams(a.dp(64), a.dp(64)));
         LinearLayout words = new LinearLayout(a);
@@ -33,19 +32,10 @@ final class NowPlaying {
         words.addView(line(a, "Spotify", 12, FAINT, Gravity.START));
         song.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
 
-        LinearLayout v = new LinearLayout(a);
-        if (oneRow) {
-            v.setGravity(Gravity.CENTER_VERTICAL);
-            v.addView(song, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(-2, -2);
-            c.rightMargin = a.dp(54); // clear of the X
-            v.addView(controls(a, m, 34), c);
-        } else {
-            v.setOrientation(LinearLayout.VERTICAL);
-            song.setPadding(0, 0, a.dp(36), 0); // clear of the X
-            v.addView(song);
-            v.addView(controls(a, m, 34), new LinearLayout.LayoutParams(-1, -2));
-        }
+        LinearLayout v = a.column();
+        song.setPadding(0, 0, a.dp(36), 0); // clear of the X
+        v.addView(song);
+        v.addView(controls(a, m, 34), new LinearLayout.LayoutParams(-1, -2));
         // The X is a small mark in a larger touch area, so that area reaches past the corner.
         FrameLayout f = new FrameLayout(a);
         FrameLayout.LayoutParams in = new FrameLayout.LayoutParams(-1, -2);
@@ -63,8 +53,13 @@ final class NowPlaying {
         v.addView(new IconButton(a, IconButton.Icon.PREVIOUS, "Previous song", a.dp(sizeDp), KioskActivity.TEXT, m::previous));
         LinearLayout.LayoutParams mid = new LinearLayout.LayoutParams(-2, -2);
         mid.setMargins(a.dp(18), 0, a.dp(18), 0);
-        v.addView(new IconButton(a, m.playing() ? IconButton.Icon.PAUSE : IconButton.Icon.PLAY,
-                m.playing() ? "Pause" : "Play", a.dp(sizeDp), KioskActivity.TEXT, m::toggle), mid);
+        IconButton play = new IconButton(a, m.playing() ? IconButton.Icon.PAUSE : IconButton.Icon.PLAY,
+                m.playing() ? "Pause" : "Play", a.dp(sizeDp), 0xff090909, m::toggle);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(KioskActivity.TEXT);
+        play.setBackground(circle);
+        v.addView(play, mid);
         v.addView(new IconButton(a, IconButton.Icon.NEXT, "Next song", a.dp(sizeDp), KioskActivity.TEXT, m::next));
         return v;
     }

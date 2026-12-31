@@ -49,12 +49,12 @@ final class Lights {
 
     /** What the screen shows. color is -1 for white light. */
     static final class State {
-        boolean loaded, available, on, adaptive, live;
+        boolean loaded, available, on, adaptive, live, pending;
         String id = "";
         String error = "";
 
         boolean matches(Preset p) {
-            return on && new LightSetting(brightness, kelvin, color).matches(p.brightness, p.kelvin, p.colors);
+            return on && !pending && new LightSetting(brightness, kelvin, color).matches(p.brightness, p.kelvin, p.colors);
         }
         String room = "";
         int brightness = 100, kelvin, color = -1;
@@ -249,6 +249,7 @@ final class Lights {
     }
 
     private void hold() {
+        state.pending = true;
         revision++;
         ui.removeCallbacks(remember);
         holdUntil = SystemClock.uptimeMillis() + HOLD_MS;
@@ -272,6 +273,7 @@ final class Lights {
         state.live = j != null && j.optBoolean("live");
         state.error = j == null ? "Server unreachable" : j.optString("problem", "Lights unavailable");
         if (j != null && state.available && SystemClock.uptimeMillis() >= holdUntil && !sendScheduled) {
+            state.pending = false;
             state.room = j.optString("room");
             state.id = j.optString("room_id", state.room);
             state.adaptive = j.optBoolean("adaptive");

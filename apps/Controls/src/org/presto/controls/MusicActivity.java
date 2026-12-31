@@ -106,6 +106,7 @@ public final class MusicActivity extends KioskActivity {
     protected void onCreate(Bundle b) {
         music = Music.get(this);
         lists = getIntent().getBooleanExtra("browse", false);
+        searching = getIntent().getBooleanExtra("search", false);
         super.onCreate(b);
     }
 
@@ -118,6 +119,7 @@ public final class MusicActivity extends KioskActivity {
         renaming = null;
         timerPicker = false;
         endSearch();
+        searching = i.getBooleanExtra("search", false);
         rebuild();
     }
 
@@ -452,8 +454,12 @@ public final class MusicActivity extends KioskActivity {
             none.setSingleLine(false);
             v.addView(none);
         }
-        if (editing) v.addView(editList(s, all));
-        else tiles(v, all);
+        if (editing) {
+            TextView hint = label("The first three favorites appear on Home.", 15, NowPlaying.FAINT);
+            hint.setSingleLine(false);
+            v.addView(hint);
+            v.addView(editList(s, all));
+        } else tiles(v, all);
         s.addView(v);
         listView = s;
         s.setOnScrollChangeListener((x, l, t, ol, ot) -> listY = t);
@@ -750,7 +756,8 @@ public final class MusicActivity extends KioskActivity {
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(14), 0, 0, 0);
         words.addView(NowPlaying.line(this, f.name(), 19, TEXT, Gravity.START));
-        if (!f.owner().isEmpty()) words.addView(NowPlaying.line(this, (f.song() ? "" : "by ") + f.owner(), 14, 0xff6a6a6a, Gravity.START));
+        if (!f.owner().isEmpty()) words.addView(NowPlaying.line(this,
+                (f.song() ? "Artist mix · " : "by ") + f.owner(), 14, NowPlaying.FAINT, Gravity.START));
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         tap(row, () -> {
             keyboard(false);

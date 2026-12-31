@@ -185,10 +185,10 @@ public final class SystemLink implements ServiceConnection {
 
     /**
      * Not on the main thread. If the system app is just restarting, this waits
-     * for it instead of giving up. A question may then go out twice, so asking
-     * it again must change nothing. Null without an answer.
+     * for it instead of giving up. Retry a lost reply only for idempotent
+     * calls. An Adaptive script can have side effects.
      */
-    private String ask(String what, Question q) {
+    private String ask(String what, boolean retry, Question q) {
         long giveUp = SystemClock.elapsedRealtime() + RESTART_MS;
         while (true) {
             ISystem s = system;
@@ -196,7 +196,7 @@ public final class SystemLink implements ServiceConnection {
                 try {
                     return q.ask(s);
                 } catch (DeadObjectException e) {
-                    // it crashed just now
+                    if (!retry) return null;
                 } catch (Exception e) {
                     Log.w(TAG, what + ": " + e);
                     return null;
@@ -214,7 +214,8 @@ public final class SystemLink implements ServiceConnection {
     /** See ISystem.lights. Not on the main thread. */
     JSONObject lights(JSONObject command) {
         String cmd = command == null ? null : command.toString();
-        String a = ask("lights", s -> s.lights(cmd));
+        boolean retry = command == null || !"adaptive".equals(command.optString("action"));
+        String a = ask("lights", retry, s -> s.lights(cmd));
         try {
             return a == null ? null : new JSONObject(a);
         } catch (org.json.JSONException e) {
@@ -228,7 +229,7 @@ public final class SystemLink implements ServiceConnection {
      * is posted to the main thread finds the new list in settings().
      */
     String favorites(JSONObject command) {
-        String a = ask("favorites", s -> s.favorites(command.toString()));
+        String a = ask("favorites", true, s -> s.favorites(command.toString()));
         if ("".equals(a)) read();
         return a == null ? "failed" : a;
     }

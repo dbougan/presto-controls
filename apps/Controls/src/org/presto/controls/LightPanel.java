@@ -22,6 +22,7 @@ final class LightPanel extends LinearLayout implements Lights.Listener {
     private final Lights lights;
     private final boolean compact;
     private final TextView power, percent, retry;
+    private final IconButton bulb;
     private final SeekBar level;
     private final LinearLayout body, presets;
     private final List<TextView> buttons = new ArrayList<>();
@@ -36,6 +37,8 @@ final class LightPanel extends LinearLayout implements Lights.Listener {
         lights = Lights.get(a);
         setOrientation(VERTICAL);
         LinearLayout header = a.row();
+        bulb = compact ? new IconButton(a, IconButton.Icon.LIGHTS, "Open lights", a.dp(27), NowPlaying.FAINT, open) : null;
+        if (bulb != null) header.addView(bulb);
         TextView heading = a.label(compact ? "Lights  ›" : "Brightness", compact ? 23 : 19, TEXT);
         heading.setMinHeight(a.dp(52));
         if (compact) a.tap(heading, open);
@@ -133,6 +136,7 @@ final class LightPanel extends LinearLayout implements Lights.Listener {
         power.setVisibility(s.available ? VISIBLE : GONE);
         retry.setVisibility(s.available ? GONE : VISIBLE);
         retry.setText(s.loaded ? s.error + "  ·  Retry" : "Connecting…");
+        if (bulb != null) bulb.setColor(s.available && s.on ? GOLD : NowPlaying.FAINT, false);
         if (!s.available) return;
         if (!shown.equals(s.presets) || adaptive != s.adaptive || (!compact && restore == null)) build(s);
         power.setText(s.on ? "⏻  On" : "⏻  Off");

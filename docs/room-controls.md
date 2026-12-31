@@ -1,0 +1,71 @@
+# Room controls
+
+Update the controls server first. In the admin interface, open the phone’s
+**Settings → Lights** and select a room. Choose an optional Home Assistant
+script for **Adaptive**. Anyone using this phone can run that script, so
+choose one that takes no arguments and restores just this room’s automation.
+The button stays hidden until a script is selected.
+
+## Home and Lights
+
+A first tap or drag works even when the screen has dimmed. Moving brightness
+or choosing a preset while the lights are off turns them on. Home shows the
+first three room presets. The defaults are Bright (100%, 4000 K), Relax
+(40%, 2700 K) and Nightlight (5%, 2000 K).
+
+The check mark reflects a room reading within two percentage points of the
+preset and within 100 K for white light. Small RGB differences are tolerated.
+A room average cannot confirm a multicolor pattern. Adaptive triggers a
+script, so it has no persistent check mark.
+
+**Last used** restores the previous settled light level and color while the
+room is on, or the most recent on-state while it is off. History is local to
+this phone and keyed by room. A new room has no history yet.
+
+Wall switch changes reach the phone through Home Assistant and the control
+channel. The app refreshes every 20 seconds as a backstop and every two
+seconds when the server reports that its live subscription is down. Connection
+loss can take time to detect. A local adjustment has a short settling period
+before the room reading takes over.
+
+## Music
+
+Tap a playlist heart in search to save it without interrupting playback.
+Use **Music → Favorites → Edit** to reorder playlists. The first three are
+shortcuts on Home when stopped. Pausing keeps the player visible.
+
+Playlists request the first track in order with shuffle and repeat off.
+Selecting a song starts that song followed by an artist mix when available.
+The player shows Spotify’s reported shuffle and repeat settings. Tap the
+audio output above the volume slider to open speaker settings.
+
+**Sleep timer** offers 15, 30 or 60 minutes, a custom 1–120 minutes, or the
+end of the current song. Fixed timers count through pauses and track changes.
+The end-of-song timer waits while paused and stops on a track change. Picking
+a different playlist or song clears that option. Leaving the player keeps the
+timer running. Stopping playback or restarting the player process clears it.
+
+## Display and About
+
+The gear opens Settings. Day brightness applies from 7 am to 9 pm local time.
+**About Presto** temporarily raises brightness for scanning and links to
+[the Presto source](https://github.com/dbougan/presto-os).
+
+## Checks before rollout
+
+Run `tests/run.sh` with a JDK 17+ and Node.js. It checks preset matching,
+sleep timer calculations and the JavaScript player bridge offline. Build
+`PrestoControls` in the target Android tree for device testing.
+
+- [ ] Rotate the phone with a system banner present. Check Home, Lights,
+      the player, search with the keyboard open, and About.
+- [ ] After a minute idle, drag brightness while off. Check the first gesture,
+      a wall switch change, preset selection, Last used and Adaptive.
+- [ ] Interrupt the Home Assistant subscription while keeping REST available.
+      Check fallback, reconnection and that another room stays independent.
+- [ ] Heart a search result during playback, reorder favorites, stop playback
+      and start the new first shortcut. Check shuffle, repeat and track progress.
+- [ ] Disconnect and reconnect the speaker. Check the output label and volume.
+      Try a one-minute timer from Home after leaving the player, then try end
+      of song with a pause and resume.
+- [ ] Scan the About code and confirm dismissal restores the display level.

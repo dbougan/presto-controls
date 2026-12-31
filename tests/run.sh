@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+src=apps/Controls/src/org/presto/controls
+java com.sun.tools.javac.Main -d "$tmp" "$src/LightSetting.java" "$src/music/SleepTimer.java" tests/*.java
+java -ea -cp "$tmp" org.presto.controls.LightSettingTest
+java -ea -cp "$tmp" org.presto.controls.music.SleepTimerTest
+node tests/player.js
+echo "Light settings, sleep timer and player bridge passed"

@@ -33,8 +33,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 /**
- * What our screens share: true black, bars hidden, screen always on at a
- * fixed low brightness, dimming after a minute without a
+ * What our screens share: true black, bars hidden, screen always on at
+ * day or night brightness, dimming after a minute without a
  * touch, and slow pixel shifting against burn-in. Every one of them
  * shows the system app's banner, if there is one. It is for notices that
  * people near the phone must be able to see.
@@ -335,7 +335,8 @@ abstract class KioskActivity extends Activity {
 
     // Apply press feedback without replacing any touch handlers (e.g. sorting).
     final void feedback(View v) {
-        if (v.isClickable() && !(v instanceof android.widget.EditText) && !(v instanceof SeekBar)) {
+        if (v.hasOnClickListeners() && !(v instanceof ScrollView)
+                && !(v instanceof android.widget.EditText) && !(v instanceof SeekBar)) {
             StateListAnimator states = new StateListAnimator();
             states.addState(new int[]{android.R.attr.state_pressed},
                     ObjectAnimator.ofFloat(v, "scaleX", 0.94f).setDuration(65));

@@ -45,7 +45,10 @@ public final class Music implements ServiceConnection {
 
     public void cover(String uri, java.util.function.Consumer<String> result) {
         boolean pending = covers.put(uri, result) != null;
-        if (pending) return;
+        if (!pending && out != null) requestCover(uri);
+    }
+
+    private void requestCover(String uri) {
         Bundle b = new Bundle();
         b.putString("uri", uri);
         send(MusicService.COVER, b);
@@ -72,6 +75,7 @@ public final class Music implements ServiceConnection {
         out = new Messenger(b);
         if (failed()) keepFailed = true;
         send(MusicService.WATCH, null);
+        for (String uri : covers.keySet()) requestCover(uri);
         if (signingOut) send(MusicService.SIGN_OUT, null);
         if (asked != null) play(asked, askedName);
     }

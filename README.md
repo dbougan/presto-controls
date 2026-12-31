@@ -13,6 +13,8 @@ shows the banner and confirms to the system app that it does.
 The Spotify part is for personal, non-commercial use only, as
 [Spotify's terms](https://developer.spotify.com/terms) require.
 
+See [Room controls](docs/room-controls.md) for setup, playback behavior and device checks.
+
 ## License
 
 Released into the public domain under the Unlicense: see `LICENSE`.
