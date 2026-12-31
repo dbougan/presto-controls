@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.content.res.Configuration;
-import android.graphics.drawable.GradientDrawable;
 import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -40,8 +39,6 @@ import android.widget.TextView;
  * people near the phone must be able to see.
  */
 abstract class KioskActivity extends Activity {
-    static final int TEXT = 0xffe4e4e6;
-    static final int GOLD = 0xffedbd7a;
     private final Runnable displayClock = new Runnable() {
         @Override public void run() {
             applyBrightness();
@@ -134,9 +131,6 @@ abstract class KioskActivity extends Activity {
     /** The server's settings may have changed. */
     void settingsChanged() {}
 
-    /** For a screen that lays itself out around the camera. */
-    boolean wholeScreen() { return false; }
-
     /** Builds the screen; called again when the phone is turned. */
     abstract View content();
 
@@ -163,7 +157,7 @@ abstract class KioskActivity extends Activity {
         root.addView(banner, new FrameLayout.LayoutParams(-1, dp(BANNER_HEIGHT), Gravity.BOTTOM));
         showBanner();
         volume = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        volume.setProgressTintList(ColorStateList.valueOf(TEXT));
+        volume.setProgressTintList(ColorStateList.valueOf(Look.WHITE));
         volume.setProgressBackgroundTintList(ColorStateList.valueOf(0xff2a2a2a));
         volume.setProgressBackgroundTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
         volume.setContentDescription("Volume");
@@ -186,13 +180,8 @@ abstract class KioskActivity extends Activity {
             cutout.set(now);
             camera.set(now.left, now.top, now.right, 0);
             placeBanner();
-            if (wholeScreen()) {
-                ui.post(this::rebuild); // turning it upside down doesn't change the configuration
-            } else {
-                int side = Math.max(camera.left, camera.right);
-                if (side != 0) side += dp(12);
-                frame.setPadding(side, 0, side, 0);
-            }
+            frame.setPadding(side(), 0, side(), 0);
+            ui.post(this::rebuild); // turning it upside down doesn't change the configuration
             return in;
         });
         setContentView(root);
@@ -371,29 +360,85 @@ abstract class KioskActivity extends Activity {
 
     final LinearLayout.LayoutParams share() { return new LinearLayout.LayoutParams(0, -2, 1); }
 
-    final TextView label(String text, int size, int color) {
-        return NowPlaying.line(this, text, size, color, Gravity.CENTER_VERTICAL);
+    final TextView label(String text, float size, int color) {
+        return Look.text(this, text, size, color, Look.REGULAR);
     }
 
-    final TextView action(String text, Runnable run) {
-        TextView t = label(text, 17, TEXT);
-        t.setMinHeight(dp(50));
-        t.setGravity(Gravity.CENTER);
-        tap(t, run);
+    /** Beside a 30 dp icon. */
+    final TextView heading(String s) {
+        TextView t = Look.text(this, s, 29, Look.WHITE, 1.15f);
+        t.setPadding(dp(12), 0, dp(1), 0);
         return t;
     }
 
-    final GradientDrawable tile(boolean active) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(active ? 0xff251c12 : 0xff0b0b0d);
-        g.setStroke(dp(1), active ? 0xff97723f : 0xff404044);
-        g.setCornerRadius(dp(14));
-        return g;
+    /** After a heading that leads somewhere. */
+    final View chevron() {
+        android.widget.ImageView v = Look.icon(this, R.drawable.ic_chevron, Look.QUIET);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(17), dp(17));
+        p.setMargins(dp(7), dp(2), dp(8), 0);
+        v.setLayoutParams(p);
+        return v;
     }
+
+    /** A word on a tile, in the middle. */
+    final Pill action(String text, Runnable run) {
+        return new Pill(this, 0, 0, 0, text, 16, Look.MEDIUM, 18, 0, run);
+    }
+
+    /** Back at the left, a title in the middle, and what a screen has at the right (or null). */
+    final View header(String title, Runnable back, View right) {
+        FrameLayout f = new FrameLayout(this);
+        TextView t = Look.text(this, title, 21, Look.WHITE, Look.STRONG);
+        t.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -1);
+        tp.setMargins(dp(100), 0, dp(100), 0);
+        f.addView(t, tp);
+        LinearLayout b = row();
+        b.setPadding(dp(20.5f), 0, dp(20), 0);
+        b.setContentDescription("Back");
+        b.addView(Look.icon(this, R.drawable.ic_back, Look.GRAY), new LinearLayout.LayoutParams(dp(21), dp(21)));
+        TextView word = label("Back", 17, Look.GRAY);
+        word.setPadding(dp(5.5f), 0, 0, 0);
+        b.addView(word);
+        tap(b, back);
+        f.addView(b, new FrameLayout.LayoutParams(-2, -1, Gravity.START));
+        if (right != null) f.addView(right, new FrameLayout.LayoutParams(-2, -1, Gravity.END));
+        return f;
+    }
+
+    // ---------------------------------------------------------------- the room on the screen, in dp
+
+    /** From the top to a screen's first row, which has something in the middle: below the front camera. */
+    final float top() { return landscape() ? 8 : Math.max(32, camera.top / density() - 4); }
+
+    /** The height of a line of text: more for someone who set the text larger. */
+    final float line(float dp) { return dp * Math.max(1, getResources().getConfiguration().fontScale); }
+
+    /** Between the margins beside the camera. */
+    final float roomWidth() { return getWindowManager().getCurrentWindowMetrics().getBounds().width() / density() - 2 * side() / density(); }
+
+    /** Above the banner. */
+    final float roomHeight() {
+        return (getWindowManager().getCurrentWindowMetrics().getBounds().height() - cutout.bottom - bannerSpace()) / density();
+    }
+
+    /** How much of its gaps a screen can have: all of them (1) or less. */
+    final float squeeze(float controls, float gaps) {
+        return Math.max(0.4f, Math.min(1, (roomHeight() - controls) / gaps));
+    }
+
+    /** Both sides get the same margin, so things stay centred. */
+    private int side() {
+        int side = Math.max(camera.left, camera.right);
+        return side == 0 ? 0 : side + dp(12);
+    }
+
+    private float density() { return getResources().getDisplayMetrics().density; }
 
     final ScrollView scroll(View child) {
         ScrollView s = new ScrollView(this);
         s.setFillViewport(true);
+        s.setVerticalScrollBarEnabled(false);
         s.addView(child);
         return s;
     }

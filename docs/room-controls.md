@@ -13,10 +13,10 @@ or choosing a preset while the lights are off turns them on. Home shows the
 first three room presets. The defaults are Bright (100%, 4000 K), Relax
 (40%, 2700 K) and Nightlight (5%, 2000 K).
 
-The check mark reflects a room reading within two percentage points of the
+The highlighted preset reflects a room reading within two percentage points of the
 preset and within 100 K for white light. Small RGB differences are tolerated.
 A room average cannot confirm a multicolor pattern. Adaptive triggers a
-script, so it has no persistent check mark.
+script, so it never stays highlighted.
 
 **Last used** restores the previous settled light level and color while the
 room is on, or the most recent on-state while it is off. History is local to
@@ -29,9 +29,12 @@ lights are unavailable it slows down to every 20 seconds. Connection
 loss can take time to detect. A local adjustment has a short settling period
 before the room reading takes over.
 
+The eight colors look softer on the screen than what the lights get, which is
+the full color. The phone’s own text size setting applies to every screen.
+
 ## Music
 
-Tap a playlist heart in search to save it without interrupting playback.
+A filled heart is a saved playlist. Tap a playlist heart in search to save it without interrupting playback.
 Use **Music → Favorites → Edit** to reorder playlists. The first three are
 shortcuts on Home when stopped. Pausing keeps the player visible.
 

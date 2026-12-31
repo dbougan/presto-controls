@@ -1,13 +1,6 @@
 package org.presto.controls;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
@@ -19,23 +12,18 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.presto.controls.music.Music;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -58,7 +46,7 @@ public final class MusicActivity extends KioskActivity {
     private boolean timerPicker;
     private int customMinutes = 45;
     private final Runnable clock = this::updateClock;
-    private TextView timer, time;
+    private TextView timer, time, whole;
     private android.widget.ProgressBar progress;
 
     // Favorites: kept on the server, changed one step at a time.
@@ -93,8 +81,6 @@ public final class MusicActivity extends KioskActivity {
     private String filter = ALL;             // the filter button that is on
     private EditText field;
     private LinearLayout resultList;
-    private final Map<String, Bitmap> coverCache = new HashMap<>();
-    private final ExecutorService coverLoader = Executors.newSingleThreadExecutor();
     private final Runnable runSearch = this::runSearch;
     private final Runnable searchTooLong = () -> {
         music.stopSearching();
@@ -133,8 +119,6 @@ public final class MusicActivity extends KioskActivity {
     @Override
     protected void onStop() {
         music.unlisten(changed);
-        music.stopCovers();
-        favoriteCovers.clear();
         ui.removeCallbacks(clock);
         timerPicker = false;
         ui.removeCallbacks(goHome);
@@ -153,7 +137,6 @@ public final class MusicActivity extends KioskActivity {
 
     @Override
     protected void onDestroy() {
-        coverLoader.shutdownNow();
         saver.shutdown();
         super.onDestroy();
     }
@@ -233,43 +216,25 @@ public final class MusicActivity extends KioskActivity {
     }
 
     /** How the last change went, with "Undo" if there is a way back; else the text given. */
-    private TextView noteOr(String s, int sp, int color, int gravity) {
-        TextView t = NowPlaying.line(this, note.isEmpty() ? s : undo == null ? note : note + "   ↶ Undo", sp,
-                note.isEmpty() ? color : TEXT, gravity);
-        t.setMinHeight(dp(48));
+    private TextView noteOr(String s, float sp, int color, float weight) {
+        TextView t = Look.text(this, note.isEmpty() ? s : undo == null ? note : note + "  ·  Undo", note.isEmpty() ? sp : 16,
+                note.isEmpty() ? color : Look.AMBER, note.isEmpty() ? weight : 0);
         Runnable back = undo;
         if (back != null) tap(t, back);
         return t;
     }
 
-    /** The playlist that plays, and the heart that makes it a favorite. */
-    private View heartRow() {
-        String uri = music.playlist();
-        int i = favorite(uri);
-        Music.Playlist p = i >= 0 ? music.playlists().get(i) : new Music.Playlist(music.name(), uri);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        TextView name = noteOr(p.name().isEmpty() ? "This playlist" : p.name(), 17, NowPlaying.FAINT, Gravity.CENTER);
-        name.setMaxWidth(dp(260));
-        row.addView(name, new LinearLayout.LayoutParams(-2, dp(48)));
-        IconButton heart = new IconButton(this, IconButton.Icon.HEART,
-                (i >= 0 ? "Remove from favorites: " : "Add to favorites: ") + p.name(), dp(27), TEXT, () -> {
-                    if (i >= 0) removeFavorite(p);
-                    else addFavorite(p, -1, "Added to favorites");
-                });
-        heart.setColor(TEXT, i >= 0);
+    /** Makes the playlist that plays a favorite, or takes it out. */
+    private IconButton heart(Music.Playlist p, boolean loved, Runnable tapped) {
+        IconButton heart = new IconButton(this, loved ? R.drawable.ic_heart_full : R.drawable.ic_heart,
+                (loved ? "Remove from favorites: " : "Add to favorites: ") + p.name(), 27, Look.AMBER, tapped);
+        heart.setEnabled(saving == 0);
         heart.setAlpha(saving != 0 ? 0.4f : 1f);
-        row.addView(heart);
-        return row;
+        return heart;
     }
 
     private View rename() {
-        LinearLayout v = new LinearLayout(this);
-        v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(28), dp(48), dp(28), dp(28)); // Back and the box where the search has them
-        TextView back = small("‹  Back", this::endRename);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        v.addView(back);
+        Stack v = page("Rename", this::endRename);
         LinearLayout box = box();
         field = input(newName, "Name", EditorInfo.IME_ACTION_DONE, t -> newName = t);
         field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(MAX_NAME)});
@@ -278,17 +243,19 @@ public final class MusicActivity extends KioskActivity {
             saveName();
             return true;
         });
-        box.addView(field, new LinearLayout.LayoutParams(0, dp(BOX), 1));
-        v.addView(box, boxPlace());
-        TextView ok = small("Save", this::saveName);
-        ok.setBackground(frame(0xff404040));
-        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(-1, dp(56));
-        ol.topMargin = dp(16);
-        v.addView(ok, ol);
+        box.addView(field, new LinearLayout.LayoutParams(0, -1, 1));
+        v.gap(BOX_GAP).add(box, BOX);
+        v.gap(12).add(action("Save", this::saveName).paint(0, Look.AMBER, Look.LIT_TILE, Look.LIT_EDGE), 57);
         ui.post(() -> keyboard(true));
-        ScrollView s = new ScrollView(this);
-        s.addView(v);
-        return s;
+        return scroll(v);
+    }
+
+    /** A column under the usual top row. */
+    private Stack page(String title, Runnable back) {
+        Stack v = new Stack(this, 1, 26);
+        v.wide(new View(this), top());
+        v.wide(header(title, back, null), 48);
+        return v;
     }
 
     /** An empty name isn't taken: the box stays. */
@@ -313,11 +280,11 @@ public final class MusicActivity extends KioskActivity {
         for (Music.Playlist p : all) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(frame(0xff404040));
-            TextView handle = NowPlaying.line(this, "≡", 30, TEXT, Gravity.CENTER);
+            row.setBackground(Look.shape(this, Look.TILE, Look.EDGE, 18));
+            TextView handle = NowPlaying.line(this, "≡", 28, Look.GRAY, Gravity.CENTER);
             handle.setContentDescription("Drag to move " + p.name());
             row.addView(handle, new LinearLayout.LayoutParams(dp(68), -1));
-            TextView name = NowPlaying.line(this, p.name(), 21, TEXT, Gravity.CENTER_VERTICAL);
+            TextView name = Look.text(this, p.name(), 18, Look.WHITE, 0.6f);
             tap(name, () -> {
                 if (saving != 0) return;
                 renaming = p;
@@ -325,7 +292,7 @@ public final class MusicActivity extends KioskActivity {
                 rebuild();
             });
             row.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
-            row.addView(new IconButton(this, IconButton.Icon.CLOSE, "Remove " + p.name(), dp(26), NowPlaying.FAINT,
+            row.addView(new IconButton(this, R.drawable.ic_close, "Remove " + p.name(), 19, Look.QUIET,
                     () -> removeFavorite(p)), new LinearLayout.LayoutParams(-2, -2));
             sort.add(row, handle);
         }
@@ -362,23 +329,19 @@ public final class MusicActivity extends KioskActivity {
         String name = "";
         for (Music.Playlist p : music.playlists()) if (p.uri().equals(uri)) name = p.name() + " ";
         if (name.isEmpty() && !tappedName.isEmpty()) name = "“" + tappedName + "” ";
-        LinearLayout v = new LinearLayout(this);
-        v.setOrientation(LinearLayout.VERTICAL);
+        Stack v = new Stack(this, 1, 26);
         v.setGravity(Gravity.CENTER);
-        v.setPadding(dp(28), dp(24), dp(28), dp(24));
         boolean song = uri.startsWith("spotify:track:");
-        TextView t = NowPlaying.line(this, song ? "Loading " + name.trim() + "…" : "Loading " + name + "playlist…",
-                24, TEXT, Gravity.CENTER);
+        TextView t = Look.text(this, song ? "Loading " + name.trim() + "…" : "Loading " + name + "playlist…", 21, Look.WHITE, 0.8f);
+        t.setGravity(Gravity.CENTER);
         t.setSingleLine(false);
-        v.addView(t);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(28);
-        v.addView(small("Cancel", () -> {
+        v.add(t, -2);
+        v.gap(28).add(action("Cancel", () -> {
             tapped = null;
             lists = true;
             music.stop();
             rebuild();
-        }), lp);
+        }), 57);
         return v;
     }
 
@@ -389,12 +352,7 @@ public final class MusicActivity extends KioskActivity {
     }
 
     private View playlists() {
-        ScrollView s = new ScrollView(this);
-
-        LinearLayout v = new LinearLayout(this);
-        v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(28), dp(48), dp(28), dp(48));
-        TextView back = small("‹  Back", () -> {
+        Stack v = page("Music", () -> {
             if (editing) {
                 editing = false;
                 rebuild();
@@ -404,63 +362,40 @@ public final class MusicActivity extends KioskActivity {
                 finish();
             }
         });
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        v.addView(back);
-        LinearLayout find = new LinearLayout(this); // the glass right beside the words
-        find.setGravity(Gravity.CENTER);
-        find.setContentDescription("Search Spotify");
-        ImageView glass = new ImageView(this);
-        glass.setImageDrawable(new Glass(0xff808080));
-        find.addView(glass, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        TextView words = NowPlaying.line(this, "Search Spotify", 20, 0xff808080, Gravity.CENTER);
-        words.setPadding(dp(12), 0, 0, 0);
-        find.addView(words);
-        GradientDrawable dashed = frame(0xff404040);
-        dashed.setStroke(dp(1), 0xff505050, dp(5), dp(4));
-        find.setBackground(dashed);
-        tap(find, () -> {
+        ScrollView s = scroll(v);
+        // Exactly where and as big as the search box, so tapping it seems to open it.
+        v.gap(BOX_GAP).add(new Pill(this, R.drawable.ic_search, 22, 12, "Search Spotify", 17, 0, 18, 0, () -> {
             searching = true;
             rebuild();
-        });
-        // Exactly where and as big as the search box, so tapping it seems to open it.
-        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(BOX));
-        fl.topMargin = dp(BOX_GAP);
-        v.addView(find, fl);
+        }).lead(20).paint(Look.GRAY, Look.GRAY, Look.TILE, Look.EDGE), BOX);
         if (music.failed()) {
-            TextView error = label(music.problem(), 16, GOLD);
+            TextView error = label(music.problem(), 16, Look.AMBER);
             error.setSingleLine(false);
-            v.addView(error);
+            v.gap(16).add(error, -2);
         }
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = dp(16); // as the Lights screen's "Presets"
         List<Music.Playlist> all = listed;
         if (all.isEmpty()) editing = false;
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = noteOr("Favorites", 18, TEXT, Gravity.CENTER_VERTICAL);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout head = row();
+        TextView title = noteOr("Favorites", 21, Look.WHITE, 0.8f);
+        head.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
         if (!all.isEmpty()) {
             TextView edit = small(editing ? "Done" : "Edit", () -> {
                 editing = !editing;
                 rebuild();
             });
-            edit.setPadding(dp(20), 0, dp(4), 0);
-            head.addView(edit);
+            edit.setPadding(dp(20), 0, 0, 0);
+            head.addView(edit, new LinearLayout.LayoutParams(-2, -1));
         }
-        v.addView(head, hl);
-        if (all.isEmpty()) {
-            TextView none = NowPlaying.line(this, "Search for a playlist and tap its heart to save it here.", 17,
-                    NowPlaying.FAINT, Gravity.START);
-            none.setSingleLine(false);
-            v.addView(none);
-        }
+        v.gap(20).add(head, 48);
+        if (all.isEmpty()) v.add(hint("Search for a playlist and tap its heart to save it here."), -2);
         if (editing) {
-            TextView hint = label("The first three favorites appear on Home.", 15, NowPlaying.FAINT);
-            hint.setSingleLine(false);
-            v.addView(hint);
-            v.addView(editList(s, all));
-        } else tiles(v, all);
-        s.addView(v);
+            v.add(hint("The first three favorites appear on Home."), -2);
+            v.gap(12).add(editList(s, all), -2);
+        } else {
+            v.gap(8);
+            tiles(v, all);
+        }
+        v.wide(new View(this), 24);
         listView = s;
         s.setOnScrollChangeListener((x, l, t, ol, ot) -> listY = t);
         if (listY > 0) {
@@ -475,88 +410,57 @@ public final class MusicActivity extends KioskActivity {
         return s;
     }
 
-    private final Map<String, String> favoriteCovers = new HashMap<>();
+    private TextView hint(String s) {
+        TextView t = label(s, 15, Look.GRAY);
+        t.setSingleLine(false);
+        return t;
+    }
 
-    private void tiles(LinearLayout v, List<Music.Playlist> all) {
-        int columns = landscape() ? 3 : 2;
+    /** The favorites, as big as on Home. */
+    private void tiles(Stack v, List<Music.Playlist> all) {
+        float width = roomWidth() - 52;
+        int columns = Math.max(3, (int) (width / 130));
+        float size = (width - 12 * (columns - 1)) / columns;
         for (int i = 0; i < all.size(); i += columns) {
-            LinearLayout row = row();
-            v.addView(row);
-            for (int j = 0; j < columns; j++) {
-                LinearLayout.LayoutParams lp = share();
-                lp.setMargins(dp(5), dp(5), dp(5), dp(5));
-                if (i + j >= all.size()) {
+            LinearLayout row = new LinearLayout(this);
+            for (int j = i; j < i + columns; j++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                if (j > i) lp.leftMargin = dp(12);
+                if (j >= all.size()) {
                     row.addView(new View(this), lp);
                     continue;
                 }
-                Music.Playlist p = all.get(i + j);
+                Music.Playlist p = all.get(j);
                 boolean current = music.on() && p.uri().equals(music.playlist());
-                LinearLayout item = column();
-                item.setGravity(Gravity.CENTER);
-                item.setPadding(dp(6), dp(12), dp(6), dp(10));
-                item.setBackground(tile(current));
-                item.setContentDescription((current ? "Open player for " : "Play ") + p.name());
-                // ScrollView lays out every favorite. Only fetch artwork once it is drawn.
-                ImageView image = new ImageView(this) {
-                    boolean requested;
-                    @Override protected void onDraw(Canvas canvas) {
-                        super.onDraw(canvas);
-                        if (requested) return;
-                        requested = true;
-                        post(() -> {
-                            if (!isAttachedToWindow()) return;
-                            String known = favoriteCovers.get(p.uri());
-                            if (known != null) loadCover(known, this);
-                            else music.cover(p.uri(), url -> {
-                                favoriteCovers.put(p.uri(), url);
-                                if (isAttachedToWindow()) loadCover(url, this);
-                            });
-                        });
-                    }
-                };
-                image.setImageResource(android.R.drawable.ic_media_play);
-                image.setBackgroundColor(0xff19191b);
-                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                item.addView(image, new LinearLayout.LayoutParams(dp(80), dp(80)));
-                TextView title = NowPlaying.line(this, p.name(), 17, TEXT, Gravity.CENTER);
-                title.setSingleLine(false);
-                title.setMaxLines(2);
-                item.addView(title, new LinearLayout.LayoutParams(-1, dp(54)));
-                item.addView(NowPlaying.line(this, current ? music.playing() ? "Playing" : "Paused" : "▶  Spotify",
-                        14, current ? GOLD : NowPlaying.FAINT, Gravity.CENTER));
-                tap(item, () -> {
+                row.addView(NowPlaying.playlist(this, p, size, current ? music.playing() ? "Playing" : "Paused" : "", () -> {
                     if (current) lists = false;
-                    else {
-                        tapped = p.uri();
-                        tappedName = "";
-                        music.play(p.uri(), p.name());
-                        ui.removeCallbacks(loadingTooLong);
-                        ui.postDelayed(loadingTooLong, LOADING_MAX_MS);
-                    }
+                    else start(p.uri(), p.name(), "");
                     rebuild();
-                });
-                row.addView(item, lp);
+                }), lp);
             }
+            if (i > 0) v.gap(20);
+            v.add(row, -2);
         }
+    }
+
+    /** called: how a search result is named while it loads; "" for a favorite. */
+    private void start(String uri, String name, String called) {
+        tapped = uri;
+        tappedName = called;
+        music.play(uri, name);
+        ui.removeCallbacks(loadingTooLong);
+        ui.postDelayed(loadingTooLong, LOADING_MAX_MS);
     }
 
     // ---------------------------------------------------------------- search
 
     private View search() {
-        LinearLayout v = new LinearLayout(this);
-        v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(28), dp(48), dp(28), dp(28)); // Back where the playlists screen has it
-        TextView back = small("‹  Back", () -> {
+        Stack v = page("Search", () -> {
             endSearch();
             rebuild();
         });
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        v.addView(back);
-
         LinearLayout box = box();
-        ImageView glass = new ImageView(this);
-        glass.setImageDrawable(new Glass(TEXT));
-        box.addView(glass, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        box.addView(Look.icon(this, R.drawable.ic_search, Look.WHITE), new LinearLayout.LayoutParams(dp(22), dp(22)));
         field = input(query, "Song, artist, playlist, mood…", EditorInfo.IME_ACTION_SEARCH, t -> {
             query = t;
             ui.removeCallbacks(runSearch);
@@ -569,53 +473,39 @@ public final class MusicActivity extends KioskActivity {
             keyboard(false); // to see all the results
             return true;
         });
-        box.addView(field, new LinearLayout.LayoutParams(0, dp(BOX), 1));
-        TextView clear = NowPlaying.line(this, "✕", 20, 0xff707070, Gravity.CENTER);
-        clear.setContentDescription("Clear");
-        tap(clear, () -> {
+        box.addView(field, new LinearLayout.LayoutParams(0, -1, 1));
+        box.addView(new IconButton(this, R.drawable.ic_close, "Clear", 19, Look.QUIET, () -> {
             field.setText("");
             keyboard(true);
-        });
-        box.addView(clear, new LinearLayout.LayoutParams(dp(52), dp(BOX)));
-        v.addView(box, boxPlace());
+        }));
+        v.gap(BOX_GAP).add(box, BOX);
 
-        resultList = new LinearLayout(this);
-        resultList.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-        rl.topMargin = dp(16);
-        v.addView(resultList, rl);
+        resultList = column();
+        v.gap(16).add(resultList, -2);
+        v.wide(new View(this), 24);
         showResults();
 
         if (query.isEmpty()) ui.post(() -> keyboard(true));
-        ScrollView sv = new ScrollView(this);
-        sv.addView(v);
-        return sv;
+        return scroll(v);
     }
 
     /** The frame around what is typed. */
     private LinearLayout box() {
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(dp(16), 0, dp(4), 0);
-        GradientDrawable bg = frame(0xff707070);
-        bg.setStroke(dp(2), 0xff707070);
-        box.setBackground(bg);
+        box.setPadding(dp(20), 0, dp(6), 0);
+        box.setBackground(Look.shape(this, Look.TILE, 0xff5a5a60, 18));
         return box;
-    }
-
-    private LinearLayout.LayoutParams boxPlace() {
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, dp(BOX));
-        l.topMargin = dp(BOX_GAP);
-        return l;
     }
 
     private EditText input(String text, String hint, int action, Consumer<String> typed) {
         EditText t = new EditText(this);
         t.setBackground(null);
-        t.setTextSize(20);
-        t.setTextColor(0xffc0c0c0);
+        t.setTypeface(getResources().getFont(R.font.inter));
+        t.setTextSize(17);
+        t.setTextColor(Look.WHITE);
         t.setHint(hint);
-        t.setHintTextColor(0xff505050);
+        t.setHintTextColor(Look.QUIET);
         t.setSingleLine();
         // Nothing typed here is learned or suggested to the next person.
         t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -623,7 +513,7 @@ public final class MusicActivity extends KioskActivity {
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         t.setPadding(dp(12), 0, dp(8), 0);
         GradientDrawable cursor = new GradientDrawable();
-        cursor.setColor(0xffc0c0c0);
+        cursor.setColor(Look.AMBER);
         cursor.setSize(dp(2), dp(24));
         t.setTextCursorDrawable(cursor);
         t.setText(text);
@@ -657,7 +547,6 @@ public final class MusicActivity extends KioskActivity {
                 waiting = false;
                 found = l;
                 searchFailed = l == null;
-                coverCache.keySet().retainAll(l == null ? List.of() : l.stream().map(Music.Found::cover).toList());
                 showResults();
             })) {
                 ui.postDelayed(searchTooLong, SEARCH_MAX_MS);
@@ -681,27 +570,27 @@ public final class MusicActivity extends KioskActivity {
         if (note != null) {
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
             nl.topMargin = dp(24);
-            resultList.addView(NowPlaying.line(this, note, 18, NowPlaying.FAINT, Gravity.CENTER), nl);
+            resultList.addView(NowPlaying.line(this, note, 17, Look.GRAY, Gravity.CENTER), nl);
         }
-        if (searchFailed) resultList.addView(action("Retry search", this::runSearch));
+        if (searchFailed) {
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, dp(57));
+            rl.topMargin = dp(16);
+            resultList.addView(action("Retry search", this::runSearch), rl);
+        }
         if (found == null || found.isEmpty()) return;
-        if (!this.note.isEmpty()) resultList.addView(noteOr("", 16, TEXT, Gravity.CENTER_VERTICAL));
+        if (!this.note.isEmpty()) resultList.addView(noteOr("", 16, Look.WHITE, 0), new LinearLayout.LayoutParams(-1, dp(48)));
         LinearLayout chips = new LinearLayout(this);
         for (String k : new String[] {ALL, SONGS, PLAYLISTS}) {
-            TextView c = NowPlaying.line(this, k, 17, k.equals(filter) ? 0xffd0d0d0 : 0xff8a8a8a, Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(22));
-            g.setColor(k.equals(filter) ? 0xff2e2e2e : Color.BLACK);
-            g.setStroke(dp(1), k.equals(filter) ? 0xff707070 : 0xff404040);
-            c.setBackground(g);
-            c.setPadding(dp(20), 0, dp(20), 0);
-            tap(c, () -> {
+            boolean chosen = k.equals(filter);
+            Pill c = new Pill(this, 0, 0, 0, k, 15, 0.6f, 21, 3, () -> {
                 touched();
                 filter = k;
                 keyboard(false); // to see the list
                 showResults();
-            });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(44));
+            }).paint(0, chosen ? Look.AMBER : 0xffcccccc, chosen ? Look.LIT_TILE : Look.TILE, chosen ? Look.LIT_EDGE : Look.EDGE);
+            c.setSelected(chosen);
+            c.setPadding(dp(20), 0, dp(20), 0);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(48));
             cl.rightMargin = dp(10);
             chips.addView(c, cl);
         }
@@ -717,13 +606,13 @@ public final class MusicActivity extends KioskActivity {
                 LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
                 nl.topMargin = dp(24);
                 resultList.addView(NowPlaying.line(this, filter.equals(SONGS) ? "No songs found" : "No playlists found",
-                        18, NowPlaying.FAINT, Gravity.CENTER), nl);
+                        17, Look.GRAY, Gravity.CENTER), nl);
             }
             group(null, l, l.size());
         }
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
         sl.topMargin = dp(10);
-        resultList.addView(NowPlaying.line(this, "Spotify", 12, 0xff606060, Gravity.END), sl);
+        resultList.addView(NowPlaying.line(this, "Spotify", 13, Look.GRAY, Gravity.END), sl);
     }
 
     /** A heading (or none) and up to max rows. Nothing for an empty kind. */
@@ -732,7 +621,7 @@ public final class MusicActivity extends KioskActivity {
         if (heading != null) {
             LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
             hl.topMargin = dp(16);
-            resultList.addView(NowPlaying.line(this, heading, 15, 0xff7a7a7a, Gravity.START), hl);
+            resultList.addView(NowPlaying.line(this, heading, 16, Look.GRAY, Gravity.START), hl);
         } else {
             resultList.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(6)));
         }
@@ -748,26 +637,22 @@ public final class MusicActivity extends KioskActivity {
         row.setContentDescription("Play " + f.name());
         ImageView cover = new ImageView(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setAlpha(0.75f); // as dim as the rest
-        cover.setBackgroundColor(0xff1c1c1c);
+        cover.setBackgroundColor(Look.TILE);
+        Look.round(cover, 10);
         row.addView(cover, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        loadCover(f.cover(), cover);
+        Covers.get(this).image(f.cover(), cover);
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(14), 0, 0, 0);
-        words.addView(NowPlaying.line(this, f.name(), 19, TEXT, Gravity.START));
+        words.addView(Look.text(this, f.name(), 17, Look.WHITE, 0.6f));
         if (!f.owner().isEmpty()) words.addView(NowPlaying.line(this,
-                (f.song() ? "Artist mix · " : "by ") + f.owner(), 14, NowPlaying.FAINT, Gravity.START));
+                (f.song() ? "Artist mix · " : "by ") + f.owner(), 14, Look.GRAY, Gravity.START));
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         tap(row, () -> {
             keyboard(false);
             endSearch();
             lists = false;
-            tapped = f.uri();
-            tappedName = f.name();
-            music.play(f.uri(), f.name());
-            ui.removeCallbacks(loadingTooLong);
-            ui.postDelayed(loadingTooLong, LOADING_MAX_MS);
+            start(f.uri(), f.name(), f.name());
             rebuild();
         });
         if (f.song()) {
@@ -776,54 +661,18 @@ public final class MusicActivity extends KioskActivity {
             LinearLayout both = row();
             both.addView(row, share());
             int index = favorite(f.uri());
-            IconButton heart = new IconButton(this, IconButton.Icon.HEART,
-                    (index < 0 ? "Add to favorites: " : "Remove from favorites: ") + f.name(), dp(28), TEXT, () -> {
-                        int now = favorite(f.uri());
-                        if (now < 0) addFavorite(new Music.Playlist(f.name(), f.uri()), -1, "Added to favorites");
-                        else removeFavorite(music.playlists().get(now));
-                    });
-            heart.setColor(index < 0 ? TEXT : GOLD, index >= 0);
-            heart.setEnabled(saving == 0);
-            heart.setAlpha(saving == 0 ? 1f : 0.45f);
-            both.addView(heart);
+            both.addView(heart(new Music.Playlist(f.name(), f.uri()), index >= 0, () -> {
+                int now = favorite(f.uri());
+                if (now < 0) addFavorite(new Music.Playlist(f.name(), f.uri()), -1, "Added to favorites");
+                else removeFavorite(music.playlists().get(now));
+            }));
             box.addView(both);
         }
         feedback(box);
         View line = new View(this);
-        line.setBackgroundColor(0xff1c1c1c);
+        line.setBackgroundColor(Look.EDGE);
         box.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
         return box;
-    }
-
-    private void loadCover(String url, ImageView into) {
-        if (!url.startsWith("https://")) return;
-        Bitmap have = coverCache.get(url);
-        if (have != null) {
-            into.setImageBitmap(have);
-            return;
-        }
-        into.setTag(url);
-        coverLoader.execute(() -> {
-            try {
-                HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-                h.setConnectTimeout(10_000);
-                h.setReadTimeout(10_000);
-                Bitmap b;
-                try (InputStream in = h.getInputStream()) {
-                    b = BitmapFactory.decodeStream(new java.io.BufferedInputStream(in, 1 << 16));
-                } finally {
-                    h.disconnect();
-                }
-                if (b == null) return;
-                ui.post(() -> {
-                    if (!into.isAttachedToWindow()) return;
-                    coverCache.put(url, b);
-                    if (url.equals(into.getTag())) into.setImageBitmap(b);
-                });
-            } catch (Exception e) {
-                // No cover: the gray square stays.
-            }
-        });
     }
 
     private void keyboard(boolean show) {
@@ -846,97 +695,145 @@ public final class MusicActivity extends KioskActivity {
         filter = ALL;
         found = null;
         searchFailed = waiting = false;
-        coverCache.clear();
         ui.removeCallbacks(runSearch);
         ui.removeCallbacks(searchTooLong);
         music.stopSearching();
     }
 
-    /** A magnifying glass, drawn like the other icons. */
-    private final class Glass extends Drawable {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Glass(int color) {
-            p.setColor(color);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(2));
-            p.setStrokeCap(Paint.Cap.ROUND);
-            setBounds(0, 0, dp(26), dp(26));
-        }
-
-        @Override
-        public void draw(Canvas c) {
-            float u = getBounds().width() / 26f;
-            c.save();
-            c.translate(getBounds().left, getBounds().top);
-            c.drawCircle(11 * u, 11 * u, 7.5f * u, p);
-            c.drawLine(16.5f * u, 16.5f * u, 23 * u, 23 * u, p);
-            c.restore();
-        }
-
-        @Override public void setAlpha(int a) {}
-        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-
     private View player() {
-        boolean land = landscape();
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels - bannerSpace();
-        LinearLayout page = column();
-        page.setPadding(dp(24), dp(land ? 6 : 48), dp(24), dp(12));
-        LinearLayout top = row();
-        top.addView(small("‹  Back", this::finish));
-        timer = small("", () -> { timerPicker = true; rebuild(); });
-        timer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        top.addView(timer, share());
-        page.addView(top);
-        LinearLayout body = land ? row() : column();
-        body.setGravity(Gravity.CENTER);
-        int side = land ? Math.min(h - dp(100), w / 3) : Math.min(w - dp(90), h - dp(585));
-        side = Math.max(dp(100), side);
-        body.addView(NowPlaying.cover(this, music), new LinearLayout.LayoutParams(side, side));
-        LinearLayout d = column();
-        d.setPadding(land ? dp(24) : 0, land ? 0 : dp(14), 0, 0);
-        d.addView(NowPlaying.line(this, music.title(), 23, TEXT, Gravity.CENTER));
-        d.addView(NowPlaying.line(this, music.artist() + "  ·  Spotify", 16, NowPlaying.FAINT, Gravity.CENTER));
-        if (music.playlist().startsWith("spotify:playlist:")) d.addView(heartRow(), new LinearLayout.LayoutParams(-1, dp(48)));
-        else d.addView(NowPlaying.line(this, "Song and artist mix", 15, NowPlaying.FAINT, Gravity.CENTER));
-        LinearLayout elapsed = row();
-        progress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setProgressTintList(ColorStateList.valueOf(GOLD));
-        progress.setContentDescription("Song progress");
-        elapsed.addView(progress, share());
-        time = label("", 14, NowPlaying.FAINT);
-        time.setPadding(dp(12), 0, 0, 0);
-        elapsed.addView(time);
-        d.addView(elapsed, new LinearLayout.LayoutParams(-1, dp(32)));
-        d.addView(NowPlaying.controls(this, music, land ? 32 : 40));
-        LinearLayout modes = row();
-        TextView shuffle = action(music.shuffle() ? "Shuffle on" : "Shuffle off", music::changeShuffle);
-        TextView repeat = action(new String[]{"Repeat off", "Repeat all", "Repeat one"}[music.repeat()], music::changeRepeat);
-        shuffle.setTextColor(music.shuffle() ? GOLD : TEXT);
-        repeat.setTextColor(music.repeat() != 0 ? GOLD : TEXT);
-        shuffle.setEnabled(!music.changingMode());
-        repeat.setEnabled(!music.changingMode());
-        modes.addView(shuffle, share());
-        modes.addView(repeat, share());
-        d.addView(modes);
-        if (!music.modeError().isEmpty()) {
-            TextView problem = label(music.modeError(), 15, GOLD);
-            problem.setSingleLine(false);
-            d.addView(problem);
+        String uri = music.playlist();
+        int i = favorite(uri);
+        Music.Playlist p = i >= 0 ? music.playlists().get(i) : new Music.Playlist(music.name(), uri);
+        boolean list = uri.startsWith("spotify:playlist:");
+
+        LinearLayout right = row();
+        right.setPadding(dp(20), 0, dp(26), 0);
+        ImageView watch = Look.icon(this, R.drawable.ic_timer, Look.GRAY);
+        right.addView(watch, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        timer = label("", 17, Look.GRAY);
+        timer.setPadding(dp(9), 0, 0, 0);
+        right.addView(timer);
+        right.setContentDescription("Sleep timer");
+        tap(right, () -> { timerPicker = true; rebuild(); });
+        timerIcon = watch;
+
+        FrameLayout about = new FrameLayout(this);
+        TextView song = Look.text(this, music.title(), 27, Look.WHITE, BOLD_TITLE);
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, dp(line(34)));
+        sp.rightMargin = dp(list ? 56 : 0);
+        about.addView(song, sp);
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-1, dp(line(22)), Gravity.BOTTOM);
+        ap.setMargins(0, 0, dp(list ? 56 : 0), dp(7));
+        about.addView(label(music.artist(), 17, Look.GRAY), ap);
+        if (list) {
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.END);
+            hp.setMargins(0, dp(8), dp(-3), 0);
+            about.addView(heart(p, i >= 0, () -> {
+                if (i >= 0) removeFavorite(p);
+                else addFavorite(p, -1, "Added to favorites");
+            }), hp);
         }
-        volumePanel = new VolumePanel(this);
-        d.addView(volumePanel);
-        LinearLayout actions = row();
-        actions.addView(action("Playlists", () -> show(true)), share());
-        actions.addView(action("Stop", music::stop), share());
-        d.addView(actions);
-        body.addView(d, land ? share() : new LinearLayout.LayoutParams(-1, -2));
-        page.addView(body, new LinearLayout.LayoutParams(-1, -2, 1));
+        // The line below the song: where it comes from, or for a while what just happened.
+        View source = !note.isEmpty() ? noteOr("", 16, Look.WHITE, 0)
+                : !music.modeError().isEmpty() ? label(music.modeError(), 14, Look.AMBER)
+                : NowPlaying.source(this, "Spotify  ·  " + (!list ? "Song and artist mix" : p.name().isEmpty() ? "Playlist" : p.name()), 17, 14);
+
+        progress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressDrawable(rail());
+        progress.setContentDescription("Song progress");
+        LinearLayout times = row();
+        time = label("", 14, Look.GRAY);
+        times.addView(time, share());
+        whole = label("", 14, Look.GRAY);
+        times.addView(whole);
+
+        FrameLayout play = new FrameLayout(this);
+        play.addView(NowPlaying.controls(this, music, false), new FrameLayout.LayoutParams(-1, -1));
+        play.addView(mode(R.drawable.ic_shuffle, music.shuffle() ? "Shuffle on" : "Shuffle off", music.shuffle(), music::changeShuffle),
+                new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.START));
+        play.addView(mode(music.repeat() == 2 ? R.drawable.ic_repeat_one : R.drawable.ic_repeat,
+                new String[] {"Repeat off", "Repeat all", "Repeat one"}[music.repeat()], music.repeat() != 0, music::changeRepeat),
+                new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.END));
+        play.setPadding(dp(15), 0, dp(15), 0);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.addView(new Pill(this, R.drawable.ic_grid, 17, 12, "Playlists", 16, MEDIUM, 18, 0, () -> show(true)),
+                new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams stop = new LinearLayout.LayoutParams(0, -1, 1);
+        stop.leftMargin = dp(12);
+        actions.addView(new Pill(this, R.drawable.ic_stop, 18, 10, "Stop", 16, MEDIUM, 18, 0, music::stop), stop);
+
+        View page = landscape() ? wide(right, about, source, times, play, actions) : tall(right, about, source, times, play, actions);
         updateClock();
         return scroll(page);
+    }
+
+    private static final float BOLD_TITLE = 1.1f, MEDIUM = Look.MEDIUM;
+    private ImageView timerIcon;
+
+    private View tall(View right, View about, View source, View times, View play, View actions) {
+        float controls = top() + 48 + line(69) + 38 + 5 + line(18) + 72 + 91 + 57 + 12, gaps = 30 + 30 + 11 + 11 + 25 + 37 + 34;
+        float side = Math.max(140, Math.min(258, roomHeight() - controls - gaps * 0.6f)); // the cover gives way before the gaps do
+        Stack v = new Stack(this, squeeze(controls + side, gaps), 26);
+        v.wide(new View(this), top());
+        v.wide(header("", this::finish, right), 48);
+        FrameLayout art = new FrameLayout(this);
+        art.addView(NowPlaying.cover(this, music, 18), new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.CENTER));
+        v.gap(30).add(art, side);
+        v.gap(30).add(about, line(69));
+        v.gap(-5).add(source, 48); // to touch "Undo"
+        v.gap(-5).gap(16).add(progress, 5);
+        v.gap(11).add(times, line(18));
+        v.gap(25).wide(play, 72);
+        volumePanel = new VolumePanel(this, 26);
+        v.gap(37).wide(volumePanel, -2);
+        v.gap(-14).gap(34).add(actions, 57);
+        v.wide(new View(this), 12);
+        return v;
+    }
+
+    /** The song at the left, everything to touch at the right. */
+    private View wide(View right, View about, View source, View times, View play, View actions) {
+        float half = Math.min(400, (roomWidth() - 40) / 2), side = Math.max(100, Math.min(half, roomHeight() - 56 - line(69) - 48 - 16));
+        Stack v = new Stack(this, 1, 0);
+        v.wide(new View(this), 8);
+        v.wide(header("", this::finish, right), 48);
+        LinearLayout both = new LinearLayout(this);
+        both.setGravity(Gravity.CENTER_HORIZONTAL);
+        Stack song = new Stack(this, 1, 0);
+        FrameLayout art = new FrameLayout(this);
+        art.addView(NowPlaying.cover(this, music, 18), new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.START));
+        song.add(art, side);
+        song.gap(12).add(about, line(69));
+        song.gap(-7).add(source, 48);
+        both.addView(song, new LinearLayout.LayoutParams(dp(half - 26), -2));
+        both.addView(new View(this), new LinearLayout.LayoutParams(dp(40), 1));
+        Stack touch = new Stack(this, 1, 0);
+        touch.gap(12).add(progress, 5);
+        touch.gap(8).add(times, line(18));
+        touch.gap(4).add(play, 72);
+        volumePanel = new VolumePanel(this, 0);
+        touch.gap(8).add(volumePanel, -2);
+        touch.gap(4).add(actions, 57);
+        both.addView(touch, new LinearLayout.LayoutParams(dp(half - 26), -2));
+        v.gap(4).add(both, -2);
+        return v;
+    }
+
+    private IconButton mode(int icon, String label, boolean on, Runnable change) {
+        IconButton b = new IconButton(this, icon, label, 22, on ? Look.AMBER : Look.GRAY, change);
+        b.setEnabled(!music.changingMode());
+        b.setAlpha(music.changingMode() ? 0.4f : 1);
+        return b;
+    }
+
+    private android.graphics.drawable.Drawable rail() {
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                Look.shape(this, Look.RAIL, 0, 2.5f), new android.graphics.drawable.ScaleDrawable(
+                        Look.shape(this, Look.WHITE, 0, 2.5f), Gravity.START, 1, -1)});
+        d.setId(0, android.R.id.background);
+        d.setId(1, android.R.id.progress);
+        return d;
     }
 
     private static String timestamp(long ms) {
@@ -945,13 +842,15 @@ public final class MusicActivity extends KioskActivity {
 
     private void updateClock() {
         long remaining = Math.max(0, music.deadline() - android.os.SystemClock.elapsedRealtime());
-        timer.setText(music.endOfSong() ? "Timer · End of song" :
-                remaining == 0 ? "Sleep timer" : "Timer · " + timestamp(remaining));
-        timer.setTextColor(remaining > 0 || music.endOfSong() ? GOLD : TEXT);
+        timer.setText(music.endOfSong() ? "End of song" : remaining == 0 ? "Sleep timer" : timestamp(remaining));
+        int color = remaining > 0 || music.endOfSong() ? Look.AMBER : Look.GRAY;
+        timer.setTextColor(color);
+        timerIcon.setColorFilter(color);
         int n = music.position();
         progress.setMax(Math.max(1, music.duration()));
         progress.setProgress(n);
-        time.setText(timestamp(n) + " / " + timestamp(music.duration()));
+        time.setText(timestamp(n));
+        whole.setText(timestamp(music.duration()));
         ui.postDelayed(clock, 1000);
     }
 
@@ -962,34 +861,34 @@ public final class MusicActivity extends KioskActivity {
     }
 
     private View timerOptions() {
-        LinearLayout v = column();
-        v.setPadding(dp(28), dp(48), dp(28), dp(20));
-        TextView back = small("‹  Back", () -> { timerPicker = false; rebuild(); });
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        v.addView(back);
-        v.addView(label("Sleep timer", 24, TEXT));
-        for (int n : new int[]{15, 30, 60, -1}) {
-            v.addView(action(n == -1 ? "End of this song" : n + " minutes", () -> setTimer(n)));
+        Stack v = page("Sleep timer", () -> { timerPicker = false; rebuild(); });
+        v.gap(landscape() ? 16 : 44);
+        int[][] choices = {{15, 30}, {60, -1}};
+        for (int[] two : choices) {
+            LinearLayout row = new LinearLayout(this);
+            for (int n : two) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+                if (row.getChildCount() > 0) p.leftMargin = dp(12);
+                row.addView(action(n == -1 ? "End of this song" : n + " minutes", () -> setTimer(n)), p);
+            }
+            v.add(row, 60).gap(12);
         }
-        TextView start = action("Start · " + customMinutes + " min", () -> setTimer(customMinutes));
-        start.setBackground(tile(true));
-        v.addView(label("Custom duration", 16, NowPlaying.FAINT));
-        SeekBar minutes = new SeekBar(this);
-        minutes.setContentDescription("Timer in minutes");
+        LinearLayout words = row();
+        words.addView(label("Custom duration", 16, Look.GRAY), share());
+        TextView value = Look.text(this, customMinutes + " min", 19, Look.AMBER, 0.9f);
+        words.addView(value);
+        v.gap(24).add(words, line(24));
+        Slider minutes = new Slider(this, "Timer in minutes", 11, 27, Look.AMBER).onMove(n -> {
+            customMinutes = n;
+            value.setText(n + " min");
+        }, false);
         minutes.setMin(1);
         minutes.setMax(120);
         minutes.setProgress(customMinutes);
-        minutes.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar b, int n, boolean user) {
-                customMinutes = n;
-                start.setText("Start · " + n + " min");
-            }
-            public void onStartTrackingTouch(SeekBar b) {}
-            public void onStopTrackingTouch(SeekBar b) {}
-        });
-        v.addView(minutes, new LinearLayout.LayoutParams(-1, dp(56)));
-        v.addView(start);
-        if (music.endOfSong() || music.deadline() > 0) v.addView(action("Cancel timer", () -> setTimer(0)));
+        v.gap(6).add(minutes, 48);
+        v.gap(20).add(action("Start", () -> setTimer(customMinutes)).paint(0, Look.AMBER, Look.LIT_TILE, Look.LIT_EDGE), 57);
+        if (music.endOfSong() || music.deadline() > 0) v.gap(12).add(action("Cancel timer", () -> setTimer(0)), 57);
+        v.wide(new View(this), 24);
         return scroll(v);
     }
 
@@ -998,20 +897,11 @@ public final class MusicActivity extends KioskActivity {
     }
 
     /** The search box, and the "Search Spotify" button that stands in for it: height and gap below Back. */
-    private static final int BOX = 60, BOX_GAP = 16;
+    private static final int BOX = 60, BOX_GAP = 28;
 
     private TextView small(String s, Runnable r) {
-        TextView t = NowPlaying.line(this, s, 18, TEXT, Gravity.CENTER);
-        t.setMinHeight(dp(56));
+        TextView t = label(s, 17, Look.GRAY);
         tap(t, r);
         return t;
-    }
-
-    private GradientDrawable frame(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.BLACK);
-        g.setStroke(dp(1), color);
-        g.setCornerRadius(dp(16));
-        return g;
     }
 }

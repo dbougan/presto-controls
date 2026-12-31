@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -20,7 +21,8 @@ import java.util.List;
 /** The room remote. Only the music area changes when the track or its art arrives. */
 public final class HomeActivity extends KioskActivity {
     private TextView name, status;
-    private LinearLayout playback;
+    private FrameLayout playback;
+    private float quickTile; // a favorite's cover, dp
     private VolumePanel volume;
     private Music music;
     private boolean wifi = true;
@@ -64,101 +66,145 @@ public final class HomeActivity extends KioskActivity {
         super.onDestroy();
     }
 
-    @Override View content() {
-        boolean land = landscape();
-        LinearLayout page = column();
-        page.setPadding(dp(land ? 16 : 24), dp(land ? 4 : 76), dp(land ? 16 : 24), dp(12));
-        LinearLayout top = row();
-        top.addView(new View(this), new LinearLayout.LayoutParams(dp(54), 1));
-        name = label("", 27, TEXT);
-        name.setGravity(Gravity.CENTER);
-        name.setSingleLine(false);
-        name.setMaxLines(1);
-        name.setAutoSizeTextTypeUniformWithConfiguration(16, 27, 1, TypedValue.COMPLEX_UNIT_SP);
-        top.addView(name, share());
-        top.addView(new IconButton(this, IconButton.Icon.SETTINGS, "Settings", dp(30), NowPlaying.FAINT,
-                () -> startActivity(new Intent(this, SettingsActivity.class))));
-        page.addView(top);
-        status = label("", 16, GOLD);
-        setWifi(wifi);
-        page.addView(status);
+    @Override View content() { return landscape() ? wide() : tall(); }
 
-        LinearLayout panels = land ? row() : column();
-        panels.setGravity(Gravity.CENTER);
-        LightPanel lights = new LightPanel(this, () -> startActivity(new Intent(this, LightsActivity.class)));
-        panels.addView(lights, land ? share() : new LinearLayout.LayoutParams(-1, -2));
-        View rule = new View(this);
-        rule.setBackgroundColor(0xff323235);
-        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(land ? dp(1) : -1, land ? dp(220) : dp(1));
-        int gap = dp(land ? 16 : 24);
-        line.setMargins(land ? gap : 0, land ? 0 : gap, land ? gap : 0, land ? 0 : gap);
-        panels.addView(rule, line);
-
-        LinearLayout sound = column();
-        LinearLayout head = row();
-        head.addView(new IconButton(this, IconButton.Icon.MUSIC, "Open music", dp(27), TEXT, this::openMusic));
-        TextView heading = label("Music  ›", 23, TEXT);
-        heading.setMinHeight(dp(50));
-        tap(heading, this::openMusic);
-        head.addView(heading, share());
-        head.addView(action("Browse", () -> startActivity(new Intent(this, MusicActivity.class)
-                .putExtra("browse", true))), new LinearLayout.LayoutParams(dp(90), -2));
-        sound.addView(head);
-        playback = column();
-        playback.setGravity(Gravity.CENTER);
-        playback.setMinimumHeight(dp(land ? 113 : 147));
-        sound.addView(playback);
-        volume = new VolumePanel(this);
-        sound.addView(volume);
-        panels.addView(sound, land ? share() : new LinearLayout.LayoutParams(-1, -2));
-        page.addView(panels, new LinearLayout.LayoutParams(-1, -2, 1));
+    private View tall() {
+        float tile = (roomWidth() - 52 - 24) / 3, music = Math.max(125 + 72, 27 + line(22) + tile + 12 + line(20) + 2);
+        float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, 49 + LightPanel.GAPS + 40 + 35 + 13 + 30);
+        Stack v = new Stack(this, f, 26);
+        v.gap(0).wide(new View(this), top());
+        v.wide(titleRow(), 48);
+        v.wide(status, -2);
+        v.gap(49).wide(new LightPanel(this, this::openLights, f, 26), -2);
+        v.gap(40).line();
+        v.gap(35).add(musicHead(), 48);
+        quickTile = tile;
+        v.gap(13).wide(playback, music);
+        volume = new VolumePanel(this, 26);
+        v.gap(30).wide(volume, -2);
         settingsChanged();
-        return scroll(page);
+        return scroll(v);
     }
 
+    /** Lights at the left, music at the right. */
+    private View wide() {
+        float column = Math.min(360, (roomWidth() - 2 * 17) / 2), between = Math.min(92, roomWidth() - 2 * column);
+        float f = squeeze(397 - 46, 46);
+        Stack v = new Stack(this, f, 0);
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        v.gap(15).add(titleRow(), 48);
+        v.add(status, -2);
+        LinearLayout both = new LinearLayout(this);
+        both.setClipChildren(false);
+        both.setGravity(Gravity.CENTER_HORIZONTAL);
+        both.addView(new LightPanel(this, this::openLights, 1, 0), new LinearLayout.LayoutParams(dp(column), -2));
+        View rule = new View(this);
+        rule.setBackgroundColor(Look.EDGE);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(1), dp(275));
+        int beside = dp((between - 1) / 2);
+        rp.setMargins(beside, 0, beside, 0);
+        both.addView(rule, rp);
+        Stack sound = new Stack(this, 1, 0);
+        sound.add(musicHead(), 48);
+        quickTile = Math.min(96, (column - 24) / 3);
+        sound.gap(3).add(playback, 98 + line(60));
+        volume = new VolumePanel(this, 0);
+        sound.gap(3).add(volume, -2);
+        both.addView(sound, new LinearLayout.LayoutParams(dp(column), -2));
+        v.gap(31).add(both, -2);
+        View title = v.getChildAt(0);
+        LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) title.getLayoutParams();
+        tp.leftMargin = tp.rightMargin = dp((roomWidth() - 2 * column - between) / 2 - 12);
+        settingsChanged();
+        return scroll(v);
+    }
+
+    /** The room's name in the middle, the gear at the right. */
+    private View titleRow() {
+        FrameLayout f = new FrameLayout(this);
+        name = Look.text(this, "", 21, Look.WHITE, Look.STRONG);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(false); // a "single line" is cut off instead of getting smaller
+        name.setMaxLines(1);
+        name.setAutoSizeTextTypeUniformWithConfiguration(14, 21, 1, TypedValue.COMPLEX_UNIT_SP);
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(28), Gravity.CENTER_VERTICAL);
+        np.setMargins(dp(66), 0, dp(66), 0);
+        f.addView(name, np);
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        gp.rightMargin = dp(landscape() ? 0 : 15);
+        f.addView(new IconButton(this, R.drawable.ic_gear, "Settings", 25, Look.GRAY,
+                () -> startActivity(new Intent(this, SettingsActivity.class))), gp);
+        status = label("", 15, Look.AMBER);
+        status.setGravity(Gravity.CENTER);
+        setWifi(wifi);
+        playback = new FrameLayout(this);
+        playback.setClipChildren(false);
+        return f;
+    }
+
+    private View musicHead() {
+        LinearLayout head = row();
+        LinearLayout title = row();
+        title.setContentDescription("Open music");
+        title.addView(Look.icon(this, R.drawable.ic_music, Look.WHITE), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        title.addView(heading("Music"));
+        title.addView(chevron());
+        tap(title, this::openMusic);
+        head.addView(title, new LinearLayout.LayoutParams(-2, -1));
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        Pill browse = new Pill(this, R.drawable.ic_grid, 16, 9, "Browse", 15, 0.6f, 21, 3,
+                () -> startActivity(new Intent(this, MusicActivity.class).putExtra("browse", true)))
+                .lead(15).paint(0xffcccccc, 0xffcccccc, Look.TILE, Look.EDGE);
+        browse.setMinimumWidth(dp(110));
+        head.addView(browse, new LinearLayout.LayoutParams(-2, -1));
+        return head;
+    }
+
+    /** Always as high, so what is above and below stays where it is. */
     private void refreshMusic() {
+        boolean land = landscape();
+        int side = land ? 0 : 26;
         playback.removeAllViews();
         if (music.on()) {
-            playback.addView(NowPlaying.bar(this, music, this::openMusic));
-        } else if (music.starting()) {
-            playback.addView(label("Starting " + music.name() + "…", 17, TEXT));
-            playback.addView(action("Cancel", music::stop));
+            playback.addView(NowPlaying.bar(this, music, land, side, this::openMusic));
         } else {
-            if (music.failed()) {
-                TextView problem = label(music.problem(), 15, GOLD);
-                problem.setSingleLine(false);
-                playback.addView(problem);
-            }
+            Stack v = new Stack(this, 1, side);
+            playback.addView(v);
             List<Music.Playlist> lists = music.playlists();
-            if (lists.isEmpty()) {
-                TextView search = action("Search Spotify", () -> startActivity(new Intent(this, MusicActivity.class)
-                        .putExtra("search", true)));
-                search.setBackground(tile(false));
-                playback.addView(search);
+            String line = music.starting() ? "Starting " + music.name() + "…" : music.failed() ? music.problem()
+                    : lists.isEmpty() ? "" : "Quick play";
+            TextView said = label(line, music.failed() ? 15 : 16, music.failed() ? Look.AMBER : Look.GRAY);
+            if (music.failed()) { // may need two lines: into the gaps around it
+                said.setSingleLine(false);
+                said.setMaxLines(2);
+                v.add(said, line(22) + (land ? 8 : 27));
             } else {
-                LinearLayout quick = row();
-                for (Music.Playlist p : lists.subList(0, Math.min(3, lists.size()))) {
-                    TextView t = action("▶\n" + p.name(), () -> music.play(p.uri(), p.name()));
-                    t.setSingleLine(false);
-                    t.setMaxLines(3);
-                    t.setTextSize(16);
-                    t.setContentDescription("Play " + p.name());
-                    t.setBackground(tile(false));
-                    t.setPadding(dp(5), 0, dp(5), 0);
-                    LinearLayout.LayoutParams lp = share();
-                    lp.height = dp(96);
-                    lp.setMargins(dp(4), 0, dp(4), 0);
-                    quick.addView(t, lp);
+                v.gap(land ? 4 : 12).add(said, line(22)).gap(land ? 4 : 15);
+            }
+            if (music.starting()) {
+                v.add(action("Cancel", music::stop), 60);
+            } else if (lists.isEmpty()) {
+                v.add(new Pill(this, R.drawable.ic_search, 20, 10, "Search Spotify", 16, Look.MEDIUM, 18, 0,
+                        () -> startActivity(new Intent(this, MusicActivity.class).putExtra("search", true))), 60);
+            } else {
+                LinearLayout quick = new LinearLayout(this);
+                for (int i = 0; i < 3; i++) {
+                    Music.Playlist p = i < lists.size() ? lists.get(i) : null;
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                    if (i > 0) lp.leftMargin = dp(12);
+                    quick.addView(p == null ? new View(this) : NowPlaying.playlist(this, p, quickTile, "",
+                            () -> music.play(p.uri(), p.name())), lp);
                 }
-                playback.addView(quick);
+                v.add(quick, -2);
             }
         }
         feedback(playback);
     }
 
+    private void openLights() { startActivity(new Intent(this, LightsActivity.class)); }
     private void openMusic() { startActivity(new Intent(this, MusicActivity.class)); }
     @Override protected void volumeChanged() { volume.update(); }
-    @Override protected int volumeTop() { return dp(landscape() ? 60 : 132); }
+    @Override protected int volumeTop() { return dp(top() + 52); }
 
     private void setWifi(boolean on) {
         wifi = on;

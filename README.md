@@ -18,3 +18,9 @@ See [Room controls](docs/room-controls.md) for setup, playback behavior and devi
 ## License
 
 Released into the public domain under the Unlicense: see `LICENSE`.
+
+The font, `apps/Controls/res/font/inter.ttf`, is Inter by The Inter Project Authors under
+the SIL Open Font License: see `apps/Controls/Inter-OFL.txt`.
+
+The Spotify logo, `apps/Controls/res/drawable/ic_spotify.xml`, is a trademark of Spotify AB
+and not in the public domain. It marks what comes from Spotify.

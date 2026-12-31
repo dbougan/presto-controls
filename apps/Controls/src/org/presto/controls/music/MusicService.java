@@ -255,7 +255,7 @@ public final class MusicService extends Service {
                     owners.add(artists(t.optJSONArray("artists")));
                     uris.add(uri);
                     JSONObject al = t.optJSONObject("album");
-                    covers.add(smallCover(al == null ? null : al.optJSONArray("images")));
+                    covers.add(smallCover(56, al == null ? null : al.optJSONArray("images")));
                 }
                 JSONObject pl = r.optJSONObject("playlists");
                 JSONArray items = pl == null ? null : pl.optJSONArray("items");
@@ -268,7 +268,7 @@ public final class MusicService extends Service {
                     JSONObject o = p.optJSONObject("owner");
                     owners.add(o == null ? "" : o.optString("display_name"));
                     uris.add(uri);
-                    covers.add(smallCover(p.optJSONArray("images")));
+                    covers.add(smallCover(56, p.optJSONArray("images")));
                 }
                 b.putStringArrayList("names", names);
                 b.putStringArrayList("owners", owners);
@@ -306,7 +306,7 @@ public final class MusicService extends Service {
             String url = "";
             try {
                 String id = uri.substring("spotify:playlist:".length());
-                url = smallCover(new JSONArray(account.api("GET", "/playlists/" + id + "/images", null)));
+                url = smallCover(120, new JSONArray(account.api("GET", "/playlists/" + id + "/images", null)));
             } catch (Exception ignored) {
                 // An unavailable cover must never prevent playback.
             }
@@ -321,10 +321,10 @@ public final class MusicService extends Service {
         });
     }
 
-    /** The smallest cover still sharp in a row (56 dp), else the first. */
-    private String smallCover(JSONArray images) {
+    /** The smallest cover still sharp at this size, else the first. */
+    private String smallCover(int dp, JSONArray images) {
         String best = "";
-        int bestW = Integer.MAX_VALUE, need = (int) (56 * getResources().getDisplayMetrics().density);
+        int bestW = Integer.MAX_VALUE, need = (int) (dp * getResources().getDisplayMetrics().density);
         for (int i = 0; images != null && i < images.length(); i++) {
             JSONObject im = images.optJSONObject(i);
             if (im == null || !im.optString("url").startsWith("https://")) continue;

@@ -1,78 +1,87 @@
 package org.presto.controls;
 
-import static org.presto.controls.KioskActivity.GOLD;
-import static org.presto.controls.KioskActivity.TEXT;
-
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared by the compact room remote and the full Lights screen. Keep the
- * controls in place as external state arrives, especially during a drag. */
-final class LightPanel extends LinearLayout implements Lights.Listener {
+/** Shared by Home (compact) and the Lights screen. The controls stay in
+ * place as news about the room arrives, especially during a drag. */
+final class LightPanel extends FrameLayout implements Lights.Listener {
+    private static final int COLUMNS = 3;
     private final KioskActivity a;
     private final Lights lights;
     private final boolean compact;
-    private final TextView power, percent, retry;
-    private final IconButton bulb;
-    private final SeekBar level;
-    private final LinearLayout body, presets;
-    private final List<TextView> buttons = new ArrayList<>();
+    private final Pill power, retry;
+    private final TextView percent;
+    private final ImageView bulb;
+    private final Slider level;
+    private final LinearLayout presets;
+    private final View[] needLights;
+    private final List<Tile> tiles = new ArrayList<>();
     private List<Lights.Preset> shown = List.of();
-    private TextView restore;
-    private boolean adaptive, dragging;
+    private Pill restore;
+    private boolean adaptive;
 
-    LightPanel(KioskActivity a, Runnable open) {
+    /** What Home's version takes besides its gaps, and the gaps, dp. */
+    static final float CONTROLS = 48 + 24 + 48 + 100, GAPS = 29 + 6 + 20;
+
+    /** open: what the heading leads to, on Home; null on the Lights screen. side: free at the edges, dp. */
+    LightPanel(KioskActivity a, Runnable open, float squeeze, float side) {
         super(a);
         this.a = a;
         compact = open != null;
         lights = Lights.get(a);
-        setOrientation(VERTICAL);
-        LinearLayout header = a.row();
-        bulb = compact ? new IconButton(a, IconButton.Icon.LIGHTS, "Open lights", a.dp(27), NowPlaying.FAINT, open) : null;
-        if (bulb != null) header.addView(bulb);
-        TextView heading = a.label(compact ? "Lights  ›" : "Brightness", compact ? 23 : 19, TEXT);
-        heading.setMinHeight(a.dp(52));
-        if (compact) a.tap(heading, open);
-        header.addView(heading, a.share());
-        power = a.action("", () -> lights.on(!lights.state.on));
-        header.addView(power, new LayoutParams(a.dp(94), a.dp(50)));
-        addView(header);
-        retry = a.action("", lights::refresh);
-        retry.setSingleLine(false);
-        addView(retry);
+        setClipChildren(false);
+        Stack v = new Stack(a, squeeze, side);
+        addView(v);
 
-        body = a.column();
+        LinearLayout head = a.row();
+        LinearLayout title = a.row();
+        bulb = Look.icon(a, R.drawable.ic_bulb, Look.GRAY);
+        title.addView(bulb, new LinearLayout.LayoutParams(a.dp(30), a.dp(30)));
+        title.addView(a.heading("Lights"));
+        if (compact) {
+            title.addView(a.chevron());
+            title.setContentDescription("Open lights");
+            a.tap(title, open);
+        }
+        head.addView(title, new LinearLayout.LayoutParams(-2, -1));
+        head.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        power = new Pill(a, R.drawable.ic_power, 19, 10, "", 17, 0.8f, 23, 1, () -> lights.on(!lights.state.on)).lead(21);
+        power.setMinimumWidth(a.dp(96));
+        head.addView(power, new LinearLayout.LayoutParams(-2, -1));
+        v.add(head, 48);
+
         LinearLayout values = a.row();
-        values.addView(a.label(compact ? "Brightness" : "Light level", 16, NowPlaying.FAINT), a.share());
-        percent = a.label("", 16, TEXT);
+        values.addView(a.label("Brightness", compact ? 16 : 18, Look.GRAY), a.share());
+        percent = Look.text(a, "", compact ? 19 : 30, Look.GRAY, 0.9f);
         values.addView(percent);
-        values.setPadding(0, a.dp(10), 0, 0);
-        body.addView(values);
-        level = new SeekBar(a);
+        v.gap(compact ? 29 : 33).add(values, a.line(compact ? 24 : 36));
+        level = new Slider(a, "Brightness", compact ? 11 : 15, compact ? 27 : 33, Look.GRAY).onMove(lights::brightness, false);
         level.setMin(1);
         level.setMax(100);
-        level.setContentDescription("Brightness");
-        level.setPadding(a.dp(12), 0, a.dp(12), 0);
-        level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onStartTrackingTouch(SeekBar b) { dragging = true; }
-            public void onProgressChanged(SeekBar b, int value, boolean user) {
-                if (user) lights.brightness(value);
-            }
-            public void onStopTrackingTouch(SeekBar b) { dragging = false; }
-        });
-        body.addView(level, new LayoutParams(-1, a.dp(54)));
+        v.gap(compact ? 6 : 12).add(level, 48);
+        TextView name = null;
+        if (!compact) {
+            name = Look.text(a, "Presets", 21, Look.WHITE, 0.8f);
+            v.gap(37).add(name, a.line(28));
+        }
         presets = a.column();
-        body.addView(presets);
-        addView(body);
+        v.gap(20).add(presets, compact ? 80 + a.line(20) : -2);
+        needLights = name == null ? new View[] {power, values, level, presets} : new View[] {power, values, level, presets, name};
+
+        // Over the place of the controls, so nothing below moves.
+        retry = new Pill(a, 0, 0, 0, "", 15, Look.MEDIUM, 18, 0, lights::refresh)
+                .paint(0, Look.AMBER, Look.TILE, Look.EDGE);
+        LayoutParams rp = new LayoutParams(-1, a.dp(60), Gravity.TOP);
+        rp.setMargins(a.dp(side), a.dp(80), a.dp(side), 0);
+        addView(retry, rp);
         changed();
     }
 
@@ -89,91 +98,108 @@ final class LightPanel extends LinearLayout implements Lights.Listener {
     private void build(Lights.State s) {
         shown = s.presets;
         adaptive = s.adaptive;
-        buttons.clear();
+        tiles.clear();
         presets.removeAllViews();
-        int cols = compact || a.landscape() ? 3 : 2;
-        int count = compact ? Math.min(3, shown.size()) : shown.size();
-        for (int i = 0; i < count; i += cols) {
-            LinearLayout row = a.row();
-            presets.addView(row);
-            for (int j = i; j < Math.min(count, i + cols); j++) {
+        int count = compact ? Math.min(COLUMNS, shown.size()) : shown.size();
+        for (int i = 0; i < count; i += COLUMNS) {
+            LinearLayout row = line(compact ? 80 + a.line(20) : 80 + a.line(36));
+            for (int j = i; j < i + COLUMNS; j++) {
+                if (j >= count) {
+                    cell(row, new View(a)); // as wide as the others
+                    continue;
+                }
                 Lights.Preset p = shown.get(j);
-                TextView t = a.action("", () -> lights.preset(p));
-                t.setSingleLine(false);
-                t.setMaxLines(3);
-                t.setTextSize(compact ? 16 : 18);
-                t.setPadding(a.dp(3), a.dp(6), a.dp(3), a.dp(6));
-                t.setMinHeight(a.dp(compact ? 70 : 78));
-                row.addView(t, cell());
-                buttons.add(t);
+                Tile t = new Tile(p);
+                a.tap(t, () -> lights.preset(p));
+                cell(row, t);
+                tiles.add(t);
             }
         }
         if (!compact) {
-            LinearLayout row = a.row();
-            if (adaptive) {
-                TextView auto = a.action("Adaptive", lights::adaptive);
-                auto.setBackground(a.tile(false));
-                row.addView(auto, cell());
-            }
-            restore = a.action("Last used", lights::restore);
-            restore.setBackground(a.tile(false));
-            row.addView(restore, cell());
-            presets.addView(row);
+            LinearLayout row = line(60);
+            if (adaptive) cell(row, wide(R.drawable.ic_adaptive, "Adaptive", lights::adaptive));
+            restore = wide(R.drawable.ic_history, "Last used", lights::restore);
+            cell(row, restore);
         }
         a.feedback(presets);
     }
 
-    private LayoutParams cell() {
-        LayoutParams lp = a.share();
-        int m = a.dp(4);
-        lp.setMargins(m, m, m, m);
-        return lp;
+    private LinearLayout line(float height) {
+        LinearLayout row = new LinearLayout(a);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, a.dp(height));
+        if (presets.getChildCount() > 0) p.topMargin = a.dp(12);
+        presets.addView(row, p);
+        return row;
+    }
+
+    private void cell(LinearLayout row, View v) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+        if (row.getChildCount() > 0) p.leftMargin = a.dp(12);
+        row.addView(v, p);
+    }
+
+    private Pill wide(int icon, String s, Runnable r) {
+        return new Pill(a, icon, 22, 10, s, 16, 0.55f, 18, 0, r).lead(24).paint(Look.GRAY, Look.WHITE, Look.TILE, Look.EDGE);
     }
 
     @Override public void changed() {
         Lights.State s = lights.state;
-        body.setVisibility(s.available ? VISIBLE : GONE);
-        power.setVisibility(s.available ? VISIBLE : GONE);
+        for (View v : needLights) v.setVisibility(s.available ? VISIBLE : INVISIBLE);
         retry.setVisibility(s.available ? GONE : VISIBLE);
-        retry.setText(s.loaded ? s.error + "  ·  Retry" : "Connecting…");
-        if (bulb != null) bulb.setColor(s.available && s.on ? GOLD : NowPlaying.FAINT, false);
+        retry.text.setText(s.loaded ? s.error + "  ·  Retry" : "Connecting…");
+        retry.setContentDescription(retry.text.getText());
+        int color = s.available && s.on ? Look.AMBER : Look.GRAY;
+        bulb.setColorFilter(color);
         if (!s.available) return;
         if (!shown.equals(s.presets) || adaptive != s.adaptive || (!compact && restore == null)) build(s);
-        power.setText(s.on ? "On" : "Off"); // Android's fonts have no power symbol
+        power.text.setText(s.on ? "On" : "Off");
         power.setContentDescription(s.on ? "Switch lights off" : "Switch lights on");
-        power.setBackground(a.tile(s.on));
-        power.setTextColor(s.on ? GOLD : TEXT);
+        power.paint(color, color, s.on ? 0xff2a1e11 : 0xff1b1b1d, s.on ? 0xff62421f : 0xff29292b);
         percent.setText(s.on ? s.brightness + "%" : "Off");
-        ColorStateList tint = ColorStateList.valueOf(s.on ? GOLD : NowPlaying.FAINT);
-        level.setThumbTintList(tint);
-        level.setProgressTintList(tint);
-        if (!dragging) level.setProgress(s.on ? s.brightness : 1);
+        percent.setTextColor(color);
+        level.color(color);
+        if (!level.held()) level.setProgress(s.on ? s.brightness : 1);
         if (restore != null) {
             restore.setEnabled(lights.canRestore());
             restore.setAlpha(restore.isEnabled() ? 1 : 0.5f);
         }
-        for (int i = 0; i < buttons.size(); i++) {
-            Lights.Preset p = shown.get(i);
-            TextView t = buttons.get(i);
-            boolean selected = s.matches(p);
-            t.setSelected(selected);
-            t.setTextColor(selected ? GOLD : TEXT);
-            t.setBackground(a.tile(selected));
-            t.setText(p.name + "\n" + (selected ? "✓ " : "") + p.brightness + "%");
-            int[] colors = p.kelvin > 0 ? new int[]{Lights.kelvinColor(p.kelvin)} : p.colors;
-            if (colors.length == 0) continue;
-            GradientDrawable dot = new GradientDrawable();
-            if (colors.length == 1) dot.setColor(Color.BLACK | colors[0]);
-            else {
-                int[] opaque = colors.clone();
-                for (int k = 0; k < opaque.length; k++) opaque[k] |= Color.BLACK;
-                dot.setColors(opaque);
-                dot.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-            }
-            dot.setCornerRadius(a.dp(4));
-            dot.setBounds(0, 0, a.dp(colors.length == 1 ? 9 : 50), a.dp(8));
-            t.setCompoundDrawables(null, null, null, dot);
-            t.setCompoundDrawablePadding(a.dp(4));
+        for (Tile t : tiles) t.show(s.matches(t.preset));
+    }
+
+    /** A preset: a picture of its light, its name and, with room for it, its brightness. */
+    private final class Tile extends LinearLayout {
+        final Lights.Preset preset;
+        private final ImageView icon;
+        private final TextView name, percent;
+
+        Tile(Lights.Preset p) {
+            super(a);
+            preset = p;
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setPadding(a.dp(6), a.dp(18.5f), a.dp(6), 0);
+            icon = Look.icon(a, p.kelvin == 0 ? R.drawable.ic_adaptive : p.brightness >= 75 ? R.drawable.ic_sun
+                    : p.brightness > 15 ? R.drawable.ic_sunset : R.drawable.ic_moon, 0);
+            addView(icon, new LayoutParams(a.dp(29), a.dp(29)));
+            name = Look.text(a, p.name, 15.5f, 0, Look.MEDIUM);
+            name.setGravity(Gravity.CENTER);
+            LayoutParams np = new LayoutParams(-1, a.dp(a.line(20)));
+            np.topMargin = a.dp(10);
+            addView(name, np);
+            percent = a.label(p.brightness + "%", 13, 0);
+            LayoutParams pp = new LayoutParams(-2, a.dp(a.line(16)));
+            pp.topMargin = a.dp(6);
+            if (!compact) addView(percent, pp);
+            setContentDescription(p.name + ", " + p.brightness + "%");
+        }
+
+        void show(boolean chosen) {
+            setSelected(chosen);
+            int own = preset.colors.length > 0 ? 0xff000000 | preset.colors[0] : 0xffc5c5cb; // a color preset shows its first one
+            icon.setColorFilter(chosen ? Look.AMBER : own);
+            name.setTextColor(chosen ? Look.AMBER : 0xffe1e1e5);
+            percent.setTextColor(chosen ? Look.AMBER : Look.GRAY);
+            setBackground(Look.shape(a, chosen ? Look.LIT_TILE : Look.TILE, chosen ? Look.LIT_EDGE : Look.EDGE, 20));
         }
     }
 }

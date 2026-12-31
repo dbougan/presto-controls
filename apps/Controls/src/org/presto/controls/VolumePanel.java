@@ -4,13 +4,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.res.ColorStateList;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioDeviceCallback;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 /** The media route can change independently of the remembered Bluetooth device. */
@@ -18,7 +16,7 @@ final class VolumePanel extends LinearLayout {
     private final KioskActivity a;
     private final AudioManager audio;
     private final TextView output, percent;
-    private final SeekBar volume;
+    private final Slider volume;
     private final AudioDeviceCallback devices = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { update(); }
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { update(); }
@@ -27,32 +25,40 @@ final class VolumePanel extends LinearLayout {
         @Override public void onReceive(Context c, Intent i) { update(); }
     };
 
-    VolumePanel(KioskActivity a) {
+    VolumePanel(KioskActivity a, float side) {
         super(a);
         this.a = a;
         audio = a.getSystemService(AudioManager.class);
         setOrientation(VERTICAL);
         LinearLayout row = a.row();
-        output = a.label("", 15, NowPlaying.FAINT);
-        output.setMinHeight(a.dp(48));
-        a.tap(output, () -> a.startActivity(new Intent(a, SettingsActivity.class)));
-        row.addView(output, a.share());
-        percent = a.label("", 15, KioskActivity.TEXT);
+        LinearLayout where = a.row();
+        a.tap(where, () -> a.startActivity(new Intent(a, SettingsActivity.class)));
+        where.addView(Look.icon(a, R.drawable.ic_speaker, Look.GRAY), new LayoutParams(a.dp(19), a.dp(19)));
+        output = Look.text(a, "", 15, 0xffb5b5ba, Look.REGULAR);
+        output.setPadding(a.dp(8), 0, a.dp(8), 0);
+        output.setMaxWidth(a.dp(240));
+        where.addView(output);
+        where.addView(Look.icon(a, R.drawable.ic_chevron, Look.QUIET), new LayoutParams(a.dp(13), a.dp(13)));
+        row.addView(where, new LayoutParams(0, -1, 1));
+        percent = Look.text(a, "", 17, Look.WHITE, 0.5f);
         row.addView(percent);
-        addView(row);
-        volume = new SeekBar(a);
-        volume.setContentDescription("Music volume");
-        volume.setProgressTintList(ColorStateList.valueOf(KioskActivity.TEXT));
-        volume.setThumbTintList(ColorStateList.valueOf(KioskActivity.TEXT));
-        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar b, int n, boolean user) {
-                if (user) audio.setStreamVolume(AudioManager.STREAM_MUSIC, n, 0);
-                percent.setText(Math.round(n * 100f / Math.max(1, b.getMax())) + "%");
-            }
-            public void onStartTrackingTouch(SeekBar b) {}
-            public void onStopTrackingTouch(SeekBar b) { b.post(VolumePanel.this::update); }
-        });
-        addView(volume, new LayoutParams(-1, a.dp(48)));
+        row.setPadding(a.dp(side), 0, a.dp(side), 0);
+        addView(row, new LayoutParams(-1, a.dp(48)));
+
+        volume = new Slider(a, "Music volume", 7, 22, Look.WHITE).onMove(n -> {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, n, 0);
+            update();
+        }, false);
+        LinearLayout rail = a.row();
+        rail.setPadding(a.dp(side), 0, a.dp(side), 0);
+        rail.addView(Look.icon(a, R.drawable.ic_quiet, Look.GRAY), new LayoutParams(a.dp(19), a.dp(19)));
+        LayoutParams vp = new LayoutParams(0, -1, 1);
+        vp.setMargins(a.dp(13), 0, a.dp(12), 0);
+        rail.addView(volume, vp);
+        rail.addView(Look.icon(a, R.drawable.ic_loud, Look.GRAY), new LayoutParams(a.dp(21), a.dp(21)));
+        LayoutParams rp = new LayoutParams(-1, a.dp(48));
+        rp.topMargin = a.dp(-5);
+        addView(rail, rp);
         update();
     }
 
@@ -68,12 +74,13 @@ final class VolumePanel extends LinearLayout {
     }
 
     void update() {
-        output.setText(route() + "  ›");
-        if (volume.isPressed()) return;
+        output.setText(route());
         int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         int n = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-        volume.setMax(max);
-        volume.setProgress(n);
+        if (!volume.held()) {
+            volume.setMax(max);
+            volume.setProgress(n);
+        }
         percent.setText(Math.round(n * 100f / max) + "%");
     }
 
