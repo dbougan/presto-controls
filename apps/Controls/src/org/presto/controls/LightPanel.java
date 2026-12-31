@@ -101,9 +101,11 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
         tiles.clear();
         presets.removeAllViews();
         int count = compact ? Math.min(COLUMNS, shown.size()) : shown.size();
-        for (int i = 0; i < count; i += COLUMNS) {
+        // Four fit beside each other, instead of one alone on a second row, unless the text is larger.
+        int columns = count == 4 && a.line(1) == 1 ? 4 : COLUMNS;
+        for (int i = 0; i < count; i += columns) {
             LinearLayout row = line(compact ? 80 + a.line(20) : 80 + a.line(36));
-            for (int j = i; j < i + COLUMNS; j++) {
+            for (int j = i; j < i + columns; j++) {
                 if (j >= count) {
                     cell(row, new View(a)); // as wide as the others
                     continue;
@@ -193,9 +195,15 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
             setContentDescription(p.name + ", " + p.brightness + "%");
         }
 
+        /** As soft as the colors on the Lights screen. */
+        private int soft(int rgb) {
+            int half = (rgb >> 1 & 0x7f7f7f) + 0x6c6c6c;
+            return 0xff000000 | half;
+        }
+
         void show(boolean chosen) {
             setSelected(chosen);
-            int own = preset.colors.length > 0 ? 0xff000000 | preset.colors[0] : 0xffc5c5cb; // a color preset shows its first one
+            int own = preset.colors.length > 0 ? soft(preset.colors[0]) : 0xffc5c5cb; // a color preset shows its first one
             icon.setColorFilter(chosen ? Look.AMBER : own);
             name.setTextColor(chosen ? Look.AMBER : 0xffe1e1e5);
             percent.setTextColor(chosen ? Look.AMBER : Look.GRAY);

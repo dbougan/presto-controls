@@ -11,7 +11,8 @@ The button stays hidden until a script is selected.
 A first tap or drag works even when the screen has dimmed. Moving brightness
 or choosing a preset while the lights are off turns them on. Home shows the
 first three room presets. The defaults are Bright (100%, 4000 K), Relax
-(40%, 2700 K) and Nightlight (5%, 2000 K).
+(40%, 2700 K), Nightlight (5%, 2000 K) and, on the Lights screen, Party
+(four colors spread over the bulbs, 70%).
 
 The highlighted preset reflects a room reading within two percentage points of the
 preset and within 100 K for white light. Small RGB differences are tolerated.
