@@ -13,7 +13,7 @@ import org.presto.controls.music.Music;
 
 /** What the home and the music screen show of a song. */
 final class NowPlaying {
-    static final int FAINT = Color.rgb(0x70, 0x70, 0x70);
+    static final int FAINT = 0xffb4b4ba;
 
     private NowPlaying() {}
 

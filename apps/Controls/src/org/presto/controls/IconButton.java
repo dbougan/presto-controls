@@ -35,7 +35,7 @@ final class IconButton extends View {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(sizePx * 0.3f);
         setContentDescription(label);
-        setOnClickListener(v -> action.run());
+        setOnClickListener(v -> { KioskActivity.tick(v); action.run(); });
     }
 
     /** Another color, e.g. the power button: gray when off, lit when on. */
@@ -51,7 +51,8 @@ final class IconButton extends View {
     @Override
     protected void onMeasure(int w, int h) {
         int side = (int) (size * (icon.word() ? 2.2f : 1.8f));
-        setMeasuredDimension(side, side);
+        side = Math.max(side, Math.round(48 * getResources().getDisplayMetrics().density));
+        setMeasuredDimension(resolveSize(side, w), resolveSize(side, h));
     }
 
     /** A triangle pointing right (1) or left (-1), with a bar at its tip. */

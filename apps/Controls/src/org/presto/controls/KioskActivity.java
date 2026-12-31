@@ -1,6 +1,15 @@
 package org.presto.controls;
 
 import android.app.Activity;
+import android.animation.ObjectAnimator;
+import android.animation.StateListAnimator;
+import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
+import android.view.HapticFeedbackConstants;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.res.ColorStateList;
@@ -31,9 +40,29 @@ import android.widget.TextView;
  * people near the phone must be able to see.
  */
 abstract class KioskActivity extends Activity {
-    static final int TEXT = Color.rgb(0x9a, 0x9a, 0x9a);
-    private static final float BRIGHTNESS = 0.25f;
-    private static final float DIM_ALPHA = 0.4f;
+    static final int TEXT = 0xffe4e4e6;
+    static final int GOLD = 0xffedbd7a;
+    private final Runnable displayClock = new Runnable() {
+        @Override public void run() {
+            applyBrightness();
+            ui.postDelayed(this, 60_000);
+        }
+    };
+
+    final int displayLevel(boolean night) {
+        return getSharedPreferences("display", 0).getInt(night ? "night" : "day", night ? 15 : 25);
+    }
+
+    boolean scanningCode() { return false; }
+
+    final void applyBrightness() {
+        int hour = java.time.LocalTime.now().getHour();
+        float target = displayLevel(hour >= 21 || hour < 7) / 100f;
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.screenBrightness = scanningCode() ? Math.max(target, 0.65f) : target;
+        getWindow().setAttributes(p);
+    }
+    private static final float DIM_ALPHA = 0.55f;
     private static final long DIM_AFTER_MS = 60_000;
     private static final long SHIFT_EVERY_MS = 3 * 60_000;
     private static final int SHIFT_PX = 12;
@@ -54,7 +83,7 @@ abstract class KioskActivity extends Activity {
      */
     final Rect camera = new Rect();
     private final Runnable hideVolume = () -> volume.setVisibility(View.GONE);
-    private boolean dimmed, swallow;
+    private boolean dimmed;
     private final Runnable dim = () -> setDimmed(true);
     private final Runnable shift = new Runnable() {
         @Override
@@ -114,9 +143,7 @@ abstract class KioskActivity extends Activity {
         system = SystemLink.get(this);
         getWindow().setDecorFitsSystemWindows(false); // we make room for the keyboard ourselves
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        WindowManager.LayoutParams p = getWindow().getAttributes();
-        p.screenBrightness = BRIGHTNESS;
-        getWindow().setAttributes(p);
+        applyBrightness();
         getWindow().getDecorView().setBackgroundColor(Color.BLACK);
         frame = new FrameLayout(this);
         FrameLayout root = new FrameLayout(this);
@@ -205,7 +232,9 @@ abstract class KioskActivity extends Activity {
 
     final void rebuild() {
         frame.removeAllViews();
-        frame.addView(content());
+        View next = content();
+        feedback(next);
+        frame.addView(next);
     }
 
     @Override
@@ -227,6 +256,12 @@ abstract class KioskActivity extends Activity {
     protected void onResume() {
         super.onResume();
         front = true;
+        displayClock.run();
+        if (frame.getChildCount() != 0) {
+            View v = frame.getChildAt(0);
+            v.setAlpha(0.7f);
+            v.animate().alpha(1).setDuration(160);
+        }
         system.listen(systemChanged);
         systemChanged.run(); // it may have changed while another screen was in front
         enterKiosk.run();
@@ -237,6 +272,7 @@ abstract class KioskActivity extends Activity {
     @Override
     protected void onPause() {
         front = false;
+        ui.removeCallbacks(displayClock);
         system.unlisten(systemChanged);
         ui.removeCallbacks(report);
         system.bannerShown(""); // the next screen says its own
@@ -277,13 +313,12 @@ abstract class KioskActivity extends Activity {
         return key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || super.onKeyUp(key, e);
     }
 
-    /** The first touch on a dimmed screen only brightens it. */
+    /** Wake and dispatch the same gesture, including a drag on the first touch. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) swallow = dimmed;
         system.inUse();
         touched();
-        return swallow || super.dispatchTouchEvent(e);
+        return super.dispatchTouchEvent(e);
     }
 
     void touched() {
@@ -296,6 +331,71 @@ abstract class KioskActivity extends Activity {
         if (dimmed == d) return;
         dimmed = d;
         frame.animate().alpha(d ? DIM_ALPHA : 1f).setDuration(d ? 1500 : 150);
+    }
+
+    // Apply press feedback without replacing any touch handlers (e.g. sorting).
+    final void feedback(View v) {
+        if (v.isClickable() && !(v instanceof android.widget.EditText) && !(v instanceof SeekBar)) {
+            StateListAnimator states = new StateListAnimator();
+            states.addState(new int[]{android.R.attr.state_pressed},
+                    ObjectAnimator.ofFloat(v, "scaleX", 0.94f).setDuration(65));
+            states.addState(new int[]{}, ObjectAnimator.ofFloat(v, "scaleX", 1f).setDuration(110));
+            v.setStateListAnimator(states);
+        }
+        if (v instanceof ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) feedback(g.getChildAt(i));
+        }
+    }
+
+    static void tick(View v) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
+
+    final void tap(View v, Runnable action) {
+        v.setOnClickListener(x -> { tick(x); action.run(); });
+    }
+
+    final LinearLayout column() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
+    }
+
+    final LinearLayout row() {
+        LinearLayout v = new LinearLayout(this);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        return v;
+    }
+
+    final LinearLayout.LayoutParams share() { return new LinearLayout.LayoutParams(0, -2, 1); }
+
+    final TextView label(String text, int size, int color) {
+        return NowPlaying.line(this, text, size, color, Gravity.CENTER_VERTICAL);
+    }
+
+    final TextView action(String text, Runnable run) {
+        TextView t = label(text, 17, TEXT);
+        t.setMinHeight(dp(50));
+        t.setGravity(Gravity.CENTER);
+        tap(t, run);
+        return t;
+    }
+
+    final GradientDrawable tile(boolean active) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(active ? 0xff251c12 : 0xff0b0b0d);
+        g.setStroke(dp(1), active ? 0xff97723f : 0xff404044);
+        g.setCornerRadius(dp(14));
+        return g;
+    }
+
+    final ScrollView scroll(View child) {
+        ScrollView s = new ScrollView(this);
+        s.setFillViewport(true);
+        s.addView(child);
+        return s;
+    }
+
+    final boolean landscape() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
     final int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }

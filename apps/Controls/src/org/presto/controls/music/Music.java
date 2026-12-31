@@ -154,6 +154,7 @@ public final class Music implements ServiceConnection {
     private String phase() { return state.getString("phase", MusicService.OFF); }
     public boolean starting() { return phase().equals(MusicService.STARTING); }
     public boolean playing() { return phase().equals(MusicService.PLAYING); }
+    public String problem() { return state.getString("problem", "Couldn’t play. Try another selection."); }
     public boolean failed() { return phase().equals(MusicService.FAILED); }
     /** There is a song to show: playing or paused. */
     public boolean on() { return playing() || phase().equals(MusicService.PAUSED); }

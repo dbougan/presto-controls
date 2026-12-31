@@ -115,6 +115,7 @@ public final class MusicActivity extends KioskActivity {
     @Override
     protected void onCreate(Bundle b) {
         music = Music.get(this);
+        lists = getIntent().getBooleanExtra("browse", false);
         super.onCreate(b);
     }
 
@@ -122,7 +123,8 @@ public final class MusicActivity extends KioskActivity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        lists = editing = false;
+        lists = i.getBooleanExtra("browse", false);
+        editing = false;
         renaming = null;
         endSearch();
     }

@@ -124,6 +124,11 @@ public final class SystemLink implements ServiceConnection {
 
         @Override
         public String message(String type, String body) {
+            if ("lights.state".equals(type)) {
+                JSONObject snapshot = parse(body);
+                ui.post(() -> Lights.get(c).pushed(snapshot));
+                return null;
+            }
             if ("music.signout".equals(type)) {
                 try {
                     Account.signOut(c);

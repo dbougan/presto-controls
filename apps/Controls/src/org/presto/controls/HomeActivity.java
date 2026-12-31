@@ -1,9 +1,6 @@
 package org.presto.controls;
 
 import android.content.Intent;
-import android.content.res.Configuration;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -12,160 +9,160 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 import org.presto.controls.music.Music;
 
-/** The black home screen: the room's name, Music, Lights and a small gear. */
+import java.util.List;
+
+/** The room remote. Only the music area changes when the track or its art arrives. */
 public final class HomeActivity extends KioskActivity {
-    private static final int TITLE_HEIGHT = 44; // dp
-
-    private TextView status;
-    private String title = "";
-    private boolean wifi = true;
-    private String brief; // a short-lived message, wins over the standing one
+    private TextView name, status;
+    private LinearLayout playback;
+    private VolumePanel volume;
     private Music music;
-    private final Runnable musicChanged = this::musicChanged;
-    private final Runnable clearBrief = () -> { brief = null; showStatus(); };
-    private final Runnable checkWifi = () -> {
-        if (getSystemService(ConnectivityManager.class).getActiveNetwork() == null) setWifi(false);
-    };
+    private boolean wifi = true;
+    private final Runnable musicChanged = this::refreshMusic;
     private final ConnectivityManager.NetworkCallback net = new ConnectivityManager.NetworkCallback() {
-        @Override
-        public void onAvailable(Network n) { setWifi(true); }
-
-        @Override
-        public void onLost(Network n) { setWifi(false); }
+        @Override public void onAvailable(Network n) { setWifi(true); }
+        @Override public void onLost(Network n) { setWifi(false); }
     };
 
-    @Override
-    protected void onCreate(Bundle b) {
+    @Override protected void onCreate(Bundle b) {
         music = Music.get(this);
         super.onCreate(b);
-        // At boot Wi-Fi needs a moment: only complain if it stays away.
-        ui.postDelayed(checkWifi, 30_000);
-        getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder()
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        ui.postDelayed(() -> { if (cm.getActiveNetwork() == null) setWifi(false); }, 30_000);
+        cm.registerNetworkCallback(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), net, ui);
     }
 
-    /** A new title shows at once: this screen can stay up for weeks. */
-    @Override
-    void settingsChanged() {
-        if (!title.equals(roomTitle())) rebuild();
+    @Override void settingsChanged() {
+        JSONObject home = SystemLink.get(this).settings("home");
+        name.setText(home == null ? "" : home.optString("title").trim());
+        refreshMusic();
     }
 
-    @Override
-    protected void onStart() {
+    @Override protected void onStart() {
         super.onStart();
         music.listen(musicChanged);
-        rebuild();
+        Lights.get(this).refresh();
+        volume.update();
+        refreshMusic();
     }
 
-    @Override
-    protected void onStop() {
+    @Override protected void onStop() {
         music.unlisten(musicChanged);
         super.onStop();
     }
 
-    private void musicChanged() {
-        if (music.failed()) say("Music unavailable");
-        rebuild();
-    }
-
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
         super.onDestroy();
     }
 
-    @Override
-    boolean wholeScreen() { return true; }
-
-    @Override
-    View content() {
-        boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        FrameLayout f = new FrameLayout(this);
-        // Music and Lights stay in the middle, whether or not a song is on.
-        LinearLayout main = new LinearLayout(this);
-        main.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        main.setGravity(Gravity.CENTER);
-        main.addView(new IconButton(this, IconButton.Icon.MUSIC, "Music", dp(90), TEXT, this::openMusic));
-        main.addView(new View(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
-        main.addView(new IconButton(this, IconButton.Icon.LIGHTS, "Lights", dp(90), TEXT,
-                () -> startActivity(new Intent(this, LightsActivity.class))));
-        f.addView(main, new FrameLayout.LayoutParams(-1, -1));
-
-        // The room's name. A long one gets smaller.
-        title = roomTitle();
-        TextView name = NowPlaying.line(this, title, 32, TEXT, Gravity.CENTER);
-        name.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        name.setSingleLine(false); // a "single line" scrolls instead of shrinking
+    @Override View content() {
+        boolean land = landscape();
+        LinearLayout page = column();
+        page.setPadding(dp(land ? 16 : 24), dp(land ? 4 : 76), dp(land ? 16 : 24), dp(12));
+        LinearLayout top = row();
+        top.addView(new View(this), new LinearLayout.LayoutParams(dp(54), 1));
+        name = label("", 27, TEXT);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(false);
         name.setMaxLines(1);
-        name.setAutoSizeTextTypeUniformWithConfiguration(16, 32, 1, TypedValue.COMPLEX_UNIT_SP);
-        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(TITLE_HEIGHT), Gravity.TOP);
-        np.setMargins(dp(land ? 88 : 28), titleTop(land), dp(land ? 88 : 28), 0);
-        f.addView(name, np);
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        gp.setMargins(0, dp(12), dp(9), 0); // in the corner, beside the camera; above the song's X
-        f.addView(new IconButton(this, IconButton.Icon.SETTINGS, "Settings", dp(34), NowPlaying.FAINT,
-                () -> startActivity(new Intent(this, SettingsActivity.class))), gp);
+        name.setAutoSizeTextTypeUniformWithConfiguration(16, 27, 1, TypedValue.COMPLEX_UNIT_SP);
+        top.addView(name, share());
+        top.addView(new IconButton(this, IconButton.Icon.SETTINGS, "Settings", dp(30), NowPlaying.FAINT,
+                () -> startActivity(new Intent(this, SettingsActivity.class))));
+        page.addView(top);
+        status = label("", 16, GOLD);
+        setWifi(wifi);
+        page.addView(status);
 
-        boolean song = music.on(); // along the bottom
-        int bottom = dp(12); // above the banner
-        if (song) {
-            int wide = getResources().getDisplayMetrics().widthPixels;
-            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(Math.min(dp(land ? 670 : 450), wide - dp(18)), -2,
-                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            bp.bottomMargin = bottom;
-            f.addView(NowPlaying.bar(this, music, land, this::openMusic), bp);
+        LinearLayout panels = land ? row() : column();
+        panels.setGravity(Gravity.CENTER);
+        LightPanel lights = new LightPanel(this, () -> startActivity(new Intent(this, LightsActivity.class)));
+        panels.addView(lights, land ? share() : new LinearLayout.LayoutParams(-1, -2));
+        View rule = new View(this);
+        rule.setBackgroundColor(0xff323235);
+        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(land ? dp(1) : -1, land ? dp(220) : dp(1));
+        int gap = dp(land ? 16 : 24);
+        line.setMargins(land ? gap : 0, land ? 0 : gap, land ? gap : 0, land ? 0 : gap);
+        panels.addView(rule, line);
+
+        LinearLayout sound = column();
+        LinearLayout head = row();
+        TextView heading = label("Music  ›", 23, TEXT);
+        heading.setMinHeight(dp(50));
+        tap(heading, this::openMusic);
+        head.addView(heading, share());
+        head.addView(action("Browse", () -> startActivity(new Intent(this, MusicActivity.class)
+                .putExtra("browse", true))), new LinearLayout.LayoutParams(dp(90), -2));
+        sound.addView(head);
+        playback = column();
+        playback.setGravity(Gravity.CENTER);
+        playback.setMinimumHeight(dp(land ? 113 : 147));
+        sound.addView(playback);
+        volume = new VolumePanel(this);
+        sound.addView(volume);
+        panels.addView(sound, land ? share() : new LinearLayout.LayoutParams(-1, -2));
+        page.addView(panels, new LinearLayout.LayoutParams(-1, -2, 1));
+        settingsChanged();
+        return scroll(page);
+    }
+
+    private void refreshMusic() {
+        playback.removeAllViews();
+        if (music.on()) {
+            playback.addView(NowPlaying.bar(this, music, false, this::openMusic));
+        } else if (music.starting()) {
+            playback.addView(label("Starting " + music.name() + "…", 17, TEXT));
+            playback.addView(action("Cancel", music::stop));
+        } else {
+            if (music.failed()) {
+                TextView problem = label(music.problem(), 15, GOLD);
+                problem.setSingleLine(false);
+                playback.addView(problem);
+            }
+            List<Music.Playlist> lists = music.playlists();
+            if (lists.isEmpty()) {
+                TextView search = action("Search Spotify", this::openMusic);
+                search.setBackground(tile(false));
+                playback.addView(search);
+            } else {
+                LinearLayout quick = row();
+                for (Music.Playlist p : lists.subList(0, Math.min(3, lists.size()))) {
+                    TextView t = action("▶\n" + p.name(), () -> music.play(p.uri(), p.name()));
+                    t.setSingleLine(false);
+                    t.setMaxLines(3);
+                    t.setTextSize(16);
+                    t.setContentDescription("Play " + p.name());
+                    t.setBackground(tile(false));
+                    t.setPadding(dp(5), 0, dp(5), 0);
+                    LinearLayout.LayoutParams lp = share();
+                    lp.height = dp(96);
+                    lp.setMargins(dp(4), 0, dp(4), 0);
+                    quick.addView(t, lp);
+                }
+                playback.addView(quick);
+            }
         }
-
-        status = new TextView(this);
-        status.setTextColor(Color.rgb(0x70, 0x70, 0x70));
-        status.setTextSize(15);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-        tp.setMargins(dp(land ? 88 : 28), 0, 0, bottom + dp(!song ? 12 : land ? 80 : 144)); // above the song
-        f.addView(status, tp);
-        showStatus();
-        return f;
-    }
-
-    /** Upright below the front camera, which reaches 68 dp down. */
-    private int titleTop(boolean land) { return dp(land ? 20 : 76); }
-
-    @Override
-    protected int volumeTop() {
-        boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        return title.isEmpty() ? 0 : titleTop(land) + dp(TITLE_HEIGHT + 8);
-    }
-
-    /** Set on the server's page; none until then. */
-    private String roomTitle() {
-        JSONObject home = SystemLink.get(this).settings("home");
-        return home == null ? "" : home.optString("title").trim();
+        feedback(playback);
     }
 
     private void openMusic() { startActivity(new Intent(this, MusicActivity.class)); }
+    @Override protected void volumeChanged() { volume.update(); }
+    @Override protected int volumeTop() { return dp(landscape() ? 60 : 132); }
 
     private void setWifi(boolean on) {
         wifi = on;
-        showStatus();
+        status.setText(on ? "" : "No Wi-Fi");
+        status.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
-    private void say(String s) {
-        brief = s;
-        showStatus();
-        ui.removeCallbacks(clearBrief);
-        ui.postDelayed(clearBrief, 5_000);
-    }
-
-    private void showStatus() { status.setText(brief != null ? brief : wifi ? "" : "No Wi-Fi"); }
-
-    /** This is the root: Back goes nowhere. */
-    @Override
-    public void onBackPressed() {}
+    @Override public void onBackPressed() {}
 }
