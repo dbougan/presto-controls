@@ -68,6 +68,7 @@ final class Lights {
     private final List<Listener> listeners = new ArrayList<>();
     private final SharedPreferences saved;
     private int revision;
+    private int idle; // questions in a row without lights
     private boolean asking, again;
     private final Runnable settle = this::refresh;
     private final Runnable remember = this::remember;
@@ -75,7 +76,9 @@ final class Lights {
         @Override public void run() {
             if (listeners.isEmpty()) return;
             refresh();
-            ui.postDelayed(this, state.live && state.available ? 20_000 : 2_000);
+            // No lights, or none set up: ask less and less often, this runs day and night.
+            idle = state.available ? 0 : Math.min(idle + 1, 10);
+            ui.postDelayed(this, state.available && state.live ? 20_000 : 2_000 * Math.max(1, idle));
         }
     };
     private final Handler ui = new Handler(Looper.getMainLooper());

@@ -115,7 +115,7 @@ public final class SettingsActivity extends KioskActivity {
         v.addView(value);
         SeekBar slider = new SeekBar(this);
         slider.setContentDescription(when + " screen brightness");
-        slider.setMin(5);
+        slider.setMin(MIN_LEVEL);
         slider.setMax(100);
         slider.setProgress(displayLevel(night));
         slider.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));

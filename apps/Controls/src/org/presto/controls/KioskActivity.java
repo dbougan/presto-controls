@@ -49,6 +49,9 @@ abstract class KioskActivity extends Activity {
         }
     };
 
+    /** Percent. Lower, the banner would be hard to read. */
+    static final int MIN_LEVEL = 15;
+
     final int displayLevel(boolean night) {
         return getSharedPreferences("display", 0).getInt(night ? "night" : "day", night ? 15 : 25);
     }
@@ -150,7 +153,7 @@ abstract class KioskActivity extends Activity {
         root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
         // Beside the frame, not in it: it doesn't dim with the rest.
         banner = new TextView(this);
-        banner.setTextColor(0xffd0d0d0);
+        banner.setTextColor(Color.WHITE); // brighter than everything else
         banner.setTextSize(17);
         banner.setMaxLines(2);
         banner.setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, TypedValue.COMPLEX_UNIT_SP);

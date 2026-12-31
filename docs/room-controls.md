@@ -24,7 +24,8 @@ this phone and keyed by room. A new room has no history yet.
 
 Wall switch changes reach the phone through Home Assistant and the control
 channel. The app refreshes every 20 seconds as a backstop and every two
-seconds when the server reports that its live subscription is down. Connection
+seconds when the server reports that its live subscription is down. While the
+lights are unavailable it slows down to every 20 seconds. Connection
 loss can take time to detect. A local adjustment has a short settling period
 before the room reading takes over.
 
