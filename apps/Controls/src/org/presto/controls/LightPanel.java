@@ -139,7 +139,7 @@ final class LightPanel extends LinearLayout implements Lights.Listener {
         if (bulb != null) bulb.setColor(s.available && s.on ? GOLD : NowPlaying.FAINT, false);
         if (!s.available) return;
         if (!shown.equals(s.presets) || adaptive != s.adaptive || (!compact && restore == null)) build(s);
-        power.setText(s.on ? "⏻  On" : "⏻  Off");
+        power.setText(s.on ? "On" : "Off"); // Android's fonts have no power symbol
         power.setContentDescription(s.on ? "Switch lights off" : "Switch lights on");
         power.setBackground(a.tile(s.on));
         power.setTextColor(s.on ? GOLD : TEXT);

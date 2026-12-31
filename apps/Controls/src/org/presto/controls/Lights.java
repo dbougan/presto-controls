@@ -271,9 +271,14 @@ final class Lights {
     }
 
     private void deliver(JSONObject j) {
+        boolean wasLive = state.live;
         state.loaded = true;
         state.available = j != null && j.optBoolean("available");
         state.live = j != null && j.optBoolean("live");
+        if (wasLive && !state.live && !listeners.isEmpty()) { // the next question was planned for much later
+            ui.removeCallbacks(poll);
+            ui.postDelayed(poll, 2_000);
+        }
         state.error = j == null ? "Server unreachable" : j.optString("problem", "Lights unavailable");
         if (j != null && state.available && SystemClock.uptimeMillis() >= holdUntil && !sendScheduled) {
             state.pending = false;
