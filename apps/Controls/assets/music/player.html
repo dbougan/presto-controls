@@ -7,6 +7,7 @@ let player = null, waiting = null;
 function token(t) { if (waiting) { const w = waiting; waiting = null; w(t); } }
 function state(s) {
   app.state(s ? JSON.stringify({
+    position: s.position, duration: s.duration, shuffle: s.shuffle, repeat: s.repeat_mode,
     paused: s.paused, context: s.context && s.context.uri,
     uri: s.track_window.current_track && s.track_window.current_track.uri,
     asked: s.track_window.current_track && s.track_window.current_track.linked_from && s.track_window.current_track.linked_from.uri,

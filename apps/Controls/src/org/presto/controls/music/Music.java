@@ -41,6 +41,18 @@ public final class Music implements ServiceConnection {
     private String asked, askedName; // a playlist the service hasn't taken on yet
     private boolean signingOut; // the service hasn't confirmed it yet
     private int searchId;
+    private final java.util.Map<String, java.util.function.Consumer<String>> covers = new java.util.HashMap<>();
+
+    public void cover(String uri, java.util.function.Consumer<String> result) {
+        boolean pending = covers.put(uri, result) != null;
+        if (pending) return;
+        Bundle b = new Bundle();
+        b.putString("uri", uri);
+        send(MusicService.COVER, b);
+    }
+
+    public void stopCovers() { covers.clear(); }
+
     private Results results; // for the last search only
 
     public static Music get(Context c) {
@@ -72,6 +84,7 @@ public final class Music implements ServiceConnection {
     @Override
     public void onServiceDisconnected(ComponentName n) {
         out = null;
+        stopCovers();
         if (state.getBoolean("restarting")) {
             c.unbindService(this);
             bind();
@@ -82,6 +95,12 @@ public final class Music implements ServiceConnection {
     }
 
     private boolean message(Message m) {
+        if (m.what == MusicService.COVER) {
+            Bundle b = m.getData();
+            var receive = covers.remove(b.getString("uri"));
+            if (receive != null) receive.accept(b.getString("url", ""));
+            return true;
+        }
         if (m.what == MusicService.FOUND) {
             found(m.getData());
             return true;
@@ -173,6 +192,25 @@ public final class Music implements ServiceConnection {
         b.putString("name", name);
         send(MusicService.PLAY, b);
     }
+    public void setTimer(int minutes) {
+        Bundle b = new Bundle();
+        b.putInt("minutes", minutes);
+        send(MusicService.TIMER, b);
+    }
+    public long deadline() { return state.getLong("deadline"); }
+    public boolean endOfSong() { return state.getBoolean("endOfSong"); }
+    public void changeShuffle() { send(MusicService.SHUFFLE, null); }
+    public void changeRepeat() { send(MusicService.REPEAT, null); }
+    public boolean changingMode() { return state.getBoolean("changingMode"); }
+    public String modeError() { return state.getString("modeError", ""); }
+    public boolean shuffle() { return state.getBoolean("shuffle"); }
+    public int repeat() { return state.getInt("repeat"); }
+    public int duration() { return state.getInt("duration"); }
+    public int position() {
+        long elapsed = playing() ? android.os.SystemClock.elapsedRealtime() - state.getLong("measured") : 0;
+        return (int) Math.min(duration(), state.getInt("position") + Math.max(0, elapsed));
+    }
+
     public void toggle() { send(MusicService.TOGGLE, null); }
     public void next() { send(MusicService.NEXT, null); }
     public void previous() { send(MusicService.PREVIOUS, null); }

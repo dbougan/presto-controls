@@ -56,6 +56,15 @@ public final class MusicService extends Service {
     private static final String PAGE = "https://player.presto.invalid/";
     // Messages from the screens.
     static final int WATCH = 1, PLAY = 2, TOGGLE = 3, NEXT = 4, PREVIOUS = 5, STOP = 6, SEARCH = 7, SIGN_OUT = 8;
+    static final int TIMER = 9, SHUFFLE = 12, REPEAT = 13;
+    static final int COVER = 14;
+    private final ExecutorService covers = Executors.newSingleThreadExecutor();
+    private final Runnable timerExpired = this::stopMusic;
+    private long deadline, measured;
+    private boolean endOfSong, shuffle, changingMode;
+    private int duration, position, repeat;
+    private String problem = "", modeError = "";
+
     /** To the screens: the state, as a Bundle. */
     static final int STATE = 10;
     /** To the screen that searched: playlists found (see search()). */
@@ -139,6 +148,7 @@ public final class MusicService extends Service {
         closePlayer();
         net.shutdownNow();
         find.shutdownNow();
+        covers.shutdownNow();
         super.onDestroy();
     }
 
@@ -152,14 +162,67 @@ public final class MusicService extends Service {
                 droppedAt = 0; // someone decided; the speaker coming back changes nothing
                 js(phase.equals(PLAYING) ? "player.pause()" : "player.resume()");
                 break;
+            case TIMER:
+                if (phase.equals(PLAYING) || phase.equals(PAUSED)) timer(m.getData().getInt("minutes"));
+                break;
+            case SHUFFLE: changeMode(true); break;
+            case REPEAT: changeMode(false); break;
             case NEXT: js("player.nextTrack()"); break;
             case PREVIOUS: js("player.previousTrack()"); break;
             case STOP: stopMusic(); break;
             case SIGN_OUT: signOut(); break;
+            case COVER: playlistCover(m.getData().getString("uri", ""), m.replyTo); break;
             case SEARCH: search(m.getData().getString("q", ""), m.getData().getInt("id"), m.replyTo); break;
             default: return false;
         }
         return true;
+    }
+
+    // The timer belongs to the player process, so leaving Music never cancels it.
+    private void timer(int minutes) {
+        ui.removeCallbacks(timerExpired);
+        endOfSong = minutes == -1;
+        deadline = minutes > 0 ? SystemClock.elapsedRealtime() + Math.min(120, minutes) * 60_000L : 0;
+        scheduleTimer();
+        tell();
+    }
+
+    private void scheduleTimer() {
+        ui.removeCallbacks(timerExpired);
+        if (deadline > 0) ui.postDelayed(timerExpired, Math.max(0, deadline - SystemClock.elapsedRealtime()));
+        else if (endOfSong && phase.equals(PLAYING) && duration > 0) {
+            long left = duration - position - (SystemClock.elapsedRealtime() - measured);
+            ui.postDelayed(timerExpired, Math.max(0, left));
+        }
+    }
+
+    private void changeMode(boolean changeShuffle) {
+        if (device == null || changingMode || !(phase.equals(PLAYING) || phase.equals(PAUSED))) return;
+        String[] modes = {"off", "context", "track"};
+        String path = changeShuffle ? "shuffle?state=" + !shuffle : "repeat?state=" + modes[(repeat + 1) % 3];
+        String dev = device;
+        int gen = generation;
+        changingMode = true;
+        modeError = "";
+        tell();
+        net.execute(() -> {
+            try {
+                account.api("PUT", "/me/player/" + path + "&device_id=" + dev, null);
+                ui.post(() -> {
+                    if (gen != generation) return;
+                    changingMode = false;
+                    js("send()");
+                    tell();
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (gen != generation) return;
+                    changingMode = false;
+                    modeError = "Spotify couldn’t change that setting. Try again.";
+                    tell();
+                });
+            }
+        });
     }
 
     // ---------------------------------------------------------------- searching
@@ -236,6 +299,28 @@ public final class MusicService extends Service {
         return b.toString();
     }
 
+    // Do not block playback or searches on playlist thumbnails.
+    private void playlistCover(String uri, Messenger reply) {
+        if (!uri.matches(PLAYLIST) || reply == null) return;
+        covers.execute(() -> {
+            String url = "";
+            try {
+                String id = uri.substring("spotify:playlist:".length());
+                url = smallCover(new JSONArray(account.api("GET", "/playlists/" + id + "/images", null)));
+            } catch (Exception ignored) {
+                // An unavailable cover must never prevent playback.
+            }
+            Bundle b = new Bundle();
+            b.putString("uri", uri);
+            b.putString("url", url);
+            Message m = Message.obtain(null, COVER);
+            m.setData(b);
+            try {
+                reply.send(m);
+            } catch (RemoteException ignored) {}
+        });
+    }
+
     /** The smallest cover still sharp in a row (56 dp), else the first. */
     private String smallCover(JSONArray images) {
         String best = "";
@@ -257,6 +342,16 @@ public final class MusicService extends Service {
         if (screens == null) return;
         Bundle b = new Bundle();
         b.putString("phase", phase);
+        b.putString("problem", problem);
+        b.putString("modeError", modeError);
+        b.putBoolean("changingMode", changingMode);
+        b.putBoolean("shuffle", shuffle);
+        b.putInt("repeat", repeat);
+        b.putLong("deadline", deadline);
+        b.putBoolean("endOfSong", endOfSong);
+        b.putInt("position", position);
+        b.putLong("measured", measured);
+        b.putInt("duration", duration);
         b.putString("playlist", wanted);
         b.putString("name", name);
         b.putString("title", title);
@@ -275,6 +370,7 @@ public final class MusicService extends Service {
     private void phase(String p) {
         if (!p.equals(phase)) Log.i(TAG, phase + " -> " + p);
         phase = p;
+        scheduleTimer();
         ui.removeCallbacks(pausedTooLong);
         if (p.equals(PAUSED)) ui.postDelayed(pausedTooLong, PAUSED_MAX_MS);
         tell();
@@ -285,6 +381,9 @@ public final class MusicService extends Service {
     private void play(String uri, String called) {
         if (uri == null || !uri.matches(PLAYLIST) && !uri.matches(SONG)) return;
         foreground();
+        if (endOfSong) stopEndTimer();
+        problem = modeError = "";
+        changingMode = false;
         wanted = uri;
         name = called;
         generation++;
@@ -402,7 +501,14 @@ public final class MusicService extends Service {
         }
     }
 
+    private void stopEndTimer() {
+        endOfSong = false;
+        ui.removeCallbacks(timerExpired);
+    }
+
     private void clearSong() {
+        position = duration = repeat = 0;
+        shuffle = false;
         title = artist = cover = track = "";
         art = null;
     }
@@ -432,6 +538,10 @@ public final class MusicService extends Service {
     private void fail(String why) {
         Log.w(TAG, "failed: " + why);
         report("failed", why, true);
+        problem = !Account.signedIn(this) || why.contains("authentication_error")
+                ? "Ask the admin to sign in to Spotify."
+                : why.startsWith("no music") ? "Spotify timed out. Check Wi-Fi and retry."
+                : "Couldn’t start Spotify. Try another selection.";
         end(FAILED);
     }
 
@@ -460,6 +570,8 @@ public final class MusicService extends Service {
         // to playing ends the process; Music binds to a new one.
         restarting = web != null && phase.equals(STARTING);
         generation++;
+        deadline = 0;
+        stopEndTimer();
         droppedAt = 0;
         ui.removeCallbacks(startTimeout);
         closePlayer();
@@ -627,6 +739,15 @@ public final class MusicService extends Service {
         if (phase.equals(STARTING) && paused) return;
         ui.removeCallbacks(startTimeout);
         if (phase.equals(STARTING)) report("playing", "", false);
+        if (endOfSong && !track.isEmpty() && !track.equals(uri)) {
+            stopMusic();
+            return;
+        }
+        measured = SystemClock.elapsedRealtime();
+        position = Math.max(0, s.optInt("position"));
+        duration = Math.max(0, s.optInt("duration"));
+        shuffle = s.optBoolean("shuffle");
+        repeat = Math.max(0, Math.min(2, s.optInt("repeat")));
         title = s.optString("title");
         artist = s.optString("artist");
         if (!uri.equals(track)) {
