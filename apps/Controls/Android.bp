@@ -1,0 +1,44 @@
+// The controls app: home, lights, music, settings and the speaker.
+// Privileged only for pairing the speaker without system dialogs.
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "PrestoControls",
+    sdk_version: "system_current", // system APIs: Bluetooth connect and pairing
+    min_sdk_version: "34",
+    srcs: ["src/**/*.java"],
+    static_libs: ["presto-system-api"],
+    privileged: true,
+    product_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    required: [
+        "privapp-permissions-presto-controls.xml",
+        "default-permissions-presto-controls.xml",
+        "sysconfig-presto-controls.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-presto-controls.xml",
+    src: "etc/privapp-permissions.xml",
+    sub_dir: "permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-presto-controls.xml",
+    src: "etc/default-permissions.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "sysconfig-presto-controls.xml",
+    src: "etc/sysconfig.xml",
+    sub_dir: "sysconfig",
+    product_specific: true,
+}

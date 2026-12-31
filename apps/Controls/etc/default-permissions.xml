@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Granted at first boot: nobody is there to tap "Allow". -->
+<exceptions>
+    <exception package="org.presto.controls">
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="true" />
+        <permission name="android.permission.BLUETOOTH_SCAN" fixed="true" />
+    </exception>
+</exceptions>
