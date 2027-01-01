@@ -248,8 +248,7 @@ public final class HomeActivity extends KioskActivity {
 
     private void openLights() { startActivity(new Intent(this, LightsActivity.class)); }
     private void openMusic() { startActivity(new Intent(this, MusicActivity.class)); }
-    @Override protected void volumeChanged() { volume.update(); }
-    @Override protected int volumeTop() { return dp(top() + 52); }
+    @Override VolumePanel volumePanel() { return volume; }
 
     private void setWifi(boolean on) {
         wifi = on;

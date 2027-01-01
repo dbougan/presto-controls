@@ -892,9 +892,7 @@ public final class MusicActivity extends KioskActivity {
         return scroll(v);
     }
 
-    @Override protected void volumeChanged() {
-        if (volumePanel != null) volumePanel.update();
-    }
+    @Override VolumePanel volumePanel() { return volumePanel; }
 
     /** The search box, and the "Search Spotify" button that stands in for it: height and gap below Back. */
     private static final int BOX = 60, BOX_GAP = 28;

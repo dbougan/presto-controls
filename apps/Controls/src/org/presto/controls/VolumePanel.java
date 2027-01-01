@@ -73,6 +73,12 @@ final class VolumePanel extends LinearLayout {
         return "Audio output";
     }
 
+    /** On the screen, and not scrolled away. */
+    boolean inView() {
+        android.graphics.Rect r = new android.graphics.Rect();
+        return isShown() && getGlobalVisibleRect(r) && r.height() > getHeight() / 2;
+    }
+
     void update() {
         output.setText(route());
         int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));

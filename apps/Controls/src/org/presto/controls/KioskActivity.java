@@ -274,7 +274,7 @@ abstract class KioskActivity extends Activity {
         super.onPause();
     }
 
-    /** Our own dim volume bar instead of the system's bright panel. */
+    /** Our own dim volume bar instead of the system's bright panel; none where the volume slider is in view. */
     @Override
     public boolean onKeyDown(int key, KeyEvent e) {
         if (key != KeyEvent.KEYCODE_VOLUME_UP && key != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(key, e);
@@ -282,23 +282,25 @@ abstract class KioskActivity extends Activity {
         am.adjustStreamVolume(AudioManager.STREAM_MUSIC, key == KeyEvent.KEYCODE_VOLUME_UP
                 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
         touched();
+        VolumePanel slider = volumePanel();
+        if (slider != null) slider.update();
+        if (slider != null && slider.inView()) {
+            volume.setVisibility(View.GONE);
+            return true;
+        }
         volume.setMax(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         volume.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC));
         FrameLayout.LayoutParams v = (FrameLayout.LayoutParams) volume.getLayoutParams();
-        v.topMargin = Math.max(Math.max(dp(48), camera.top + dp(20)), volumeTop());
+        v.topMargin = dp(top() + 52); // below the title
         volume.setLayoutParams(v);
         volume.setVisibility(View.VISIBLE);
         ui.removeCallbacks(hideVolume);
         ui.postDelayed(hideVolume, 2_000);
-        volumeChanged();
         return true;
     }
 
-    /** Where the volume bar may start at the earliest, for a screen with something at the top. */
-    protected int volumeTop() { return 0; }
-
-    /** After the volume keys changed the music volume, for screens that show it. */
-    protected void volumeChanged() {}
+    /** The screen's volume slider, or null. */
+    VolumePanel volumePanel() { return null; }
 
     @Override
     public boolean onKeyUp(int key, KeyEvent e) {
