@@ -6,7 +6,6 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Bundle;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -100,12 +99,12 @@ public final class HomeActivity extends KioskActivity {
 
     private View tall() {
         float tile = (roomWidth() - 52 - 24) / 3, music = Math.max(125 + 72, 27 + line(22) + tile + 12 + line(20) + 2);
-        float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, 20 + LightPanel.GAPS + 47 + 42 + 14 + 36);
+        float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, belowTitle() + LightPanel.GAPS + 47 + 42 + 14 + 36);
         Stack v = new Stack(this, f, 26);
         v.gap(0).wide(corners(), top());
         v.wide(titleRow(), 48);
         v.wide(status, -2);
-        v.gap(20).wide(new LightPanel(this, this::openLights, f, 26), -2);
+        v.gap(belowTitle()).wide(new LightPanel(this, this::openLights, f, 26), -2);
         v.gap(47).line();
         v.gap(42).add(musicHead(), 48);
         quickTile = tile;
@@ -119,10 +118,9 @@ public final class HomeActivity extends KioskActivity {
     /** Lights at the left, music at the right. */
     private View wide() {
         float column = Math.min(360, (roomWidth() - 2 * 17) / 2), between = Math.min(92, roomWidth() - 2 * column);
-        float f = squeeze(397 - 46, 46);
-        Stack v = new Stack(this, f, 0);
+        Stack v = new Stack(this, 1, 0);
         v.setGravity(Gravity.CENTER_HORIZONTAL);
-        v.gap(15).add(titleRow(), 48);
+        v.gap(top()).add(titleRow(), 48);
         v.add(status, -2);
         LinearLayout both = new LinearLayout(this);
         both.setClipChildren(false);
@@ -141,7 +139,7 @@ public final class HomeActivity extends KioskActivity {
         volume = new VolumePanel(this, 0);
         sound.gap(3).add(volume, -2);
         both.addView(sound, new LinearLayout.LayoutParams(dp(column), -2));
-        v.gap(31).add(both, -2);
+        v.gap(belowTitle()).add(both, -2);
         View title = v.getChildAt(0);
         LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) title.getLayoutParams();
         tp.leftMargin = tp.rightMargin = dp((roomWidth() - 2 * column - between) / 2 - 12);
@@ -169,15 +167,7 @@ public final class HomeActivity extends KioskActivity {
     /** The room's name in the middle, with the corner icons beside it if the front camera isn't above. */
     private View titleRow() {
         FrameLayout f = new FrameLayout(this);
-        name = Look.text(this, "", 26, Look.WHITE, Look.STRONG);
-        name.setGravity(Gravity.CENTER);
-        name.setSingleLine(false); // a "single line" is cut off instead of getting smaller
-        name.setMaxLines(1);
-        name.setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1, TypedValue.COMPLEX_UNIT_SP);
-        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(36), Gravity.CENTER_VERTICAL);
-        int beside = dp(holeMiddle() > 0 ? 26 : 66);
-        np.setMargins(beside, 0, beside, 0);
-        f.addView(name, np);
+        name = title(f, "", holeMiddle() > 0 ? 26 : 66);
         if (holeMiddle() == 0) corners(f, Gravity.CENTER_VERTICAL, landscape() ? 0 : 15, 0);
         status = label("", 15, Look.AMBER);
         status.setGravity(Gravity.CENTER);

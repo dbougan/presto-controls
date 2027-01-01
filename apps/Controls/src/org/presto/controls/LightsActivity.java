@@ -87,10 +87,10 @@ public final class LightsActivity extends KioskActivity implements Lights.Listen
         room = roomName();
         Stack v = new Stack(this, 1, 26);
         header(v, room, this::finish, null);
-        v.gap(landscape() ? 16 : 48).wide(new LightPanel(this, null, landscape() ? 0.6f : 1, 26), -2);
+        v.gap(belowTitle()).wide(new LightPanel(this, null, landscape() ? 0.6f : 1, 26), -2);
         Stack more = new Stack(this, 1, 26);
         advanced = more;
-        more.gap(41).line();
+        more.gap(50).line();
         LinearLayout head = row();
         head.addView(Look.text(this, "Color and warmth", 21, Look.WHITE, 0.8f), share());
         ImageView arrow = Look.icon(this, R.drawable.ic_chevron, Look.GRAY);
@@ -101,7 +101,7 @@ public final class LightsActivity extends KioskActivity implements Lights.Listen
             custom = !custom;
             rebuild();
         });
-        more.gap(25).add(head, 48);
+        more.gap(32).add(head, 48);
         if (custom) custom(more);
         more.wide(new View(this), 20);
         v.wide(more, -2);

@@ -50,7 +50,7 @@ public final class SettingsActivity extends KioskActivity {
     View content() {
         Stack v = new Stack(this, 1, 26);
         header(v, "Settings", this::finish, null);
-        v.gap(landscape() ? 16 : 44).add(section(R.drawable.ic_speaker, 27, "Bluetooth speaker"), 48);
+        v.gap(belowTitle()).add(section(R.drawable.ic_speaker, 27, "Bluetooth speaker"), 48);
         speaker(v);
         v.gap(20).line();
         v.gap(34).add(section(R.drawable.ic_sun, 26, "Screen brightness"), 48);

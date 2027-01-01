@@ -387,6 +387,22 @@ abstract class KioskActivity extends Activity {
         return new Pill(this, 0, 0, 0, text, 16, Look.MEDIUM, 18, 0, run);
     }
 
+    /** From a screen's title to what is below it: the same everywhere, so nothing jumps between screens. */
+    final float belowTitle() { return landscape() ? 16 : 20; }
+
+    /** A screen's title, in the middle of the lowest 48 dp of its top; a long one gets smaller. beside: free, dp. */
+    final TextView title(FrameLayout f, String s, float beside) {
+        TextView t = Look.text(this, s, 26, Look.WHITE, Look.STRONG);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(false); // a "single line" is cut off instead of getting smaller
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1, TypedValue.COMPLEX_UNIT_SP);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, dp(36), Gravity.BOTTOM);
+        p.setMargins(dp(beside), 0, dp(beside), dp(6));
+        f.addView(t, p);
+        return t;
+    }
+
     /**
      * The top of a screen: Back at the left and what it has at the right (or null), level with the hole in the
      * screen and the title below it; all in one row if the hole is elsewhere. Without a title it is less high.
@@ -396,11 +412,7 @@ abstract class KioskActivity extends Activity {
         float height = above && title.isEmpty() ? top() : top() + 48;
         int row = dp(above ? holeMiddle() - 24 : top());
         FrameLayout f = new FrameLayout(this);
-        TextView t = Look.text(this, title, 21, Look.WHITE, Look.STRONG);
-        t.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM);
-        tp.leftMargin = tp.rightMargin = dp(above ? 26 : 100);
-        f.addView(t, tp);
+        title(f, title, above ? 26 : 100);
         LinearLayout b = row();
         b.setPadding(dp(20.5f), 0, dp(20), 0);
         b.setContentDescription("Back");

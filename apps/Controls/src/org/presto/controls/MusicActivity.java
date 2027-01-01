@@ -861,7 +861,7 @@ public final class MusicActivity extends KioskActivity {
 
     private View timerOptions() {
         Stack v = page("Sleep timer", () -> { timerPicker = false; rebuild(); });
-        v.gap(landscape() ? 16 : 44);
+        v.gap(belowTitle());
         int[][] choices = {{15, 30}, {60, -1}};
         for (int[] two : choices) {
             LinearLayout row = new LinearLayout(this);
@@ -894,7 +894,7 @@ public final class MusicActivity extends KioskActivity {
     @Override VolumePanel volumePanel() { return volumePanel; }
 
     /** The search box, and the "Search Spotify" button that stands in for it: height and gap below Back. */
-    private static final int BOX = 60, BOX_GAP = 28;
+    private static final int BOX = 60, BOX_GAP = 20;
 
     private TextView small(String s, Runnable r) {
         TextView t = label(s, 17, Look.GRAY);

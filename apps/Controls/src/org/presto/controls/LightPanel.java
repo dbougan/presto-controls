@@ -70,7 +70,7 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
         TextView name = null;
         if (!compact) {
             name = Look.text(a, "Presets", 21, Look.WHITE, 0.8f);
-            v.gap(37).add(name, a.line(28));
+            v.gap(46).add(name, a.line(28));
         }
         presets = a.column();
         v.gap(compact ? 24 : 20).add(presets, compact ? 80 + a.line(20) : -2);
