@@ -8,7 +8,7 @@ function token(t) { if (waiting) { const w = waiting; waiting = null; w(t); } }
 function state(s) {
   app.state(s ? JSON.stringify({
     position: s.position, duration: s.duration, shuffle: s.shuffle, repeat: s.repeat_mode,
-    paused: s.paused, context: s.context && s.context.uri,
+    paused: s.paused, loading: s.loading, context: s.context && s.context.uri,
     uri: s.track_window.current_track && s.track_window.current_track.uri,
     asked: s.track_window.current_track && s.track_window.current_track.linked_from && s.track_window.current_track.linked_from.uri,
     title: s.track_window.current_track && s.track_window.current_track.name,
@@ -18,6 +18,13 @@ function state(s) {
 }
 // The state now, when the service asks (player_state_changed only tells changes).
 function send() { player.getCurrentState().then(state); }
+// Is the song really there? A stuck one is "loading" forever, but not paused.
+function check() {
+  player.getCurrentState().then(s => {
+    const t = s && s.track_window.current_track;
+    app.sound(!!t && !s.paused, !!t && !!s.loading, t ? t.uri : '', t ? s.position : 0);
+  });
+}
 window.onSpotifyWebPlaybackSDKReady = () => {
   player = new Spotify.Player({
     name: 'Presto', volume: 1,

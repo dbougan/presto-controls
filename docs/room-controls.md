@@ -47,6 +47,11 @@ Selecting a song starts that song followed by an artist mix when available.
 The player shows Spotify’s reported shuffle and repeat settings. Tap the
 audio output above the volume slider to open speaker settings.
 
+A song counts as playing only once it has loaded. If no sound leaves the phone for
+eight seconds while Spotify's player says it plays, the app opens a new player and goes
+on with the same song where it was last heard, with the same shuffle, repeat and sleep
+timer. After two such attempts without sound it shows a problem instead.
+
 **Sleep timer** offers 15, 30 or 60 minutes, a custom 1–120 minutes, or the
 end of the current song. Fixed timers count through pauses and track changes.
 The end-of-song timer waits while paused and stops on a track change. Picking

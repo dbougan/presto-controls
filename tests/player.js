@@ -7,14 +7,14 @@ let delivered
 const bridge = { window: {}, app: { state: v => { delivered = v } } }
 vm.runInNewContext(page.split('<script>')[1].split('</script>')[0], bridge)
 bridge.state({
-  paused: true, position: 40000, duration: 180000, repeat_mode: 2, shuffle: false,
+  paused: true, loading: false, position: 40000, duration: 180000, repeat_mode: 2, shuffle: false,
   context: { uri: 'spotify:playlist:sample' },
   track_window: { current_track: {
     name: 'Test', uri: 'spotify:track:example', artists: [{ name: 'Artist' }], album: { images: [] }
   } }
 })
 assert.deepEqual(JSON.parse(delivered), {
-  paused: true, position: 40000, duration: 180000, repeat: 2, shuffle: false,
+  paused: true, loading: false, position: 40000, duration: 180000, repeat: 2, shuffle: false,
   context: 'spotify:playlist:sample', uri: 'spotify:track:example', title: 'Test', artist: 'Artist', covers: []
 })
 bridge.state(null)

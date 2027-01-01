@@ -12,9 +12,11 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -72,6 +74,7 @@ public final class MusicService extends Service {
     static final int FOUND = 11;
     static final String OFF = "off", STARTING = "starting", PLAYING = "playing", PAUSED = "paused", FAILED = "failed";
 
+    private static final String[] REPEATS = {"off", "context", "track"};
     private static final long START_TIMEOUT_MS = 30_000;
     private static final long DROPOUT_MS = 60_000; // the speaker may be gone this long
     private static final long PAUSED_MAX_MS = 60 * 60_000; // then the web view goes
@@ -85,6 +88,7 @@ public final class MusicService extends Service {
     private WebView web;
     private String device; // our player's ID at Spotify, once ready
     private String phase = OFF, wanted = "", name = "", title = "", artist = "", cover = "", track = "";
+    private String source = "";      // the track as the playlist has it; Spotify may play another copy
     private Bitmap art;
     private boolean songSeen;        // a song was asked for and has come; what follows it counts too
     private static final String PLAYLIST = "spotify:playlist:[A-Za-z0-9]{10,40}", SONG = "spotify:track:[A-Za-z0-9]{10,40}";
@@ -96,6 +100,19 @@ public final class MusicService extends Service {
     private long startedAt;
     private long droppedAt;          // when the speaker went while music played; 0 = it didn't
 
+    private final Silence silence = new Silence();
+    private JSONArray mix;           // the songs that follow a wanted song; a new player gets the same
+    private Resume resume;           // where a new player goes on; null: at the start
+
+    private record Resume(String uri, int position, boolean shuffle, int repeat) {}
+
+    private final Runnable listenForSound = new Runnable() {
+        @Override
+        public void run() {
+            if (phase.equals(PLAYING) || phase.equals(STARTING) && asked) js("check()");
+            ui.postDelayed(this, phase.equals(STARTING) ? 500 : 2_000);
+        }
+    };
     private final Runnable startTimeout = () -> fail("no music after " + START_TIMEOUT_MS / 1000 + " s");
     private final Runnable pausedTooLong = this::stopMusic;
     private final Runnable resumeAfterDrop = () -> {
@@ -198,8 +215,7 @@ public final class MusicService extends Service {
 
     private void changeMode(boolean changeShuffle) {
         if (device == null || changingMode || !(phase.equals(PLAYING) || phase.equals(PAUSED))) return;
-        String[] modes = {"off", "context", "track"};
-        String path = changeShuffle ? "shuffle?state=" + !shuffle : "repeat?state=" + modes[(repeat + 1) % 3];
+        String path = changeShuffle ? "shuffle?state=" + !shuffle : "repeat?state=" + REPEATS[(repeat + 1) % 3];
         String dev = device;
         int gen = generation;
         changingMode = true;
@@ -368,8 +384,14 @@ public final class MusicService extends Service {
     }
 
     private void phase(String p) {
-        if (!p.equals(phase)) Log.i(TAG, phase + " -> " + p);
+        boolean changed = !p.equals(phase);
+        if (changed) Log.i(TAG, phase + " -> " + p);
         phase = p;
+        if (changed) {
+            ui.removeCallbacks(listenForSound);
+            silence.pause();
+            if (p.equals(STARTING) || p.equals(PLAYING)) ui.post(listenForSound);
+        }
         scheduleTimer();
         ui.removeCallbacks(pausedTooLong);
         if (p.equals(PAUSED)) ui.postDelayed(pausedTooLong, PAUSED_MAX_MS);
@@ -389,6 +411,10 @@ public final class MusicService extends Service {
         ui.removeCallbacks(resumeAfterDrop);
         generation++;
         clearSong();
+        silence.reset();
+        resume = null;
+        mix = null;
+        asked = false;
         droppedAt = 0;
         step = web == null ? "loading the player" : device == null ? "connecting to Spotify" : "asking for the playlist";
         trouble = "";
@@ -411,22 +437,22 @@ public final class MusicService extends Service {
         final String dev = device, uri = wanted;
         final int gen = generation;
         final boolean song = uri.matches(SONG);
+        final Resume at = resume;
+        final JSONArray known = mix;
         songSeen = false;
         asked = false;
         step = song ? "asking for the song" : "asking for the playlist";
         net.execute(() -> {
             try {
                 if (song) {
-                    JSONArray list = artistMix(uri);
+                    JSONArray list = known != null ? known : artistMix(uri);
                     if (gen != generation) return;
-                    retry(() -> account.api("PUT", "/me/player/play?device_id=" + dev, new JSONObject()
-                            .put("uris", list).put("offset", new JSONObject().put("position", 0))));
+                    playFrom(new JSONObject().put("uris", list), at, dev);
                     if (gen != generation) return;
-                    retry(() -> account.api("PUT", "/me/player/shuffle?state=false&device_id=" + dev, null));
-                    retry(() -> account.api("PUT", "/me/player/repeat?state=" + (list.length() > 1 ? "context" : "off")
-                            + "&device_id=" + dev, null));
+                    modes(at, list.length() > 1 ? 1 : 0, dev);
                     ui.post(() -> {
                         if (gen != generation || !phase.equals(STARTING)) return;
+                        mix = list;
                         asked = true;
                         step = "loading the song";
                         js("send()");
@@ -437,11 +463,9 @@ public final class MusicService extends Service {
                 // transfer first: that brought along what this account last
                 // played elsewhere, and asking then for that same playlist
                 // only went on with the other device's song (2026-12-18).
-                retry(() -> account.api("PUT", "/me/player/play?device_id=" + dev, new JSONObject()
-                        .put("context_uri", uri).put("offset", new JSONObject().put("position", 0))));
+                playFrom(new JSONObject().put("context_uri", uri), at, dev);
                 if (gen != generation) return;
-                retry(() -> account.api("PUT", "/me/player/shuffle?state=false&device_id=" + dev, null));
-                retry(() -> account.api("PUT", "/me/player/repeat?state=off&device_id=" + dev, null));
+                modes(at, 0, dev);
                 ui.post(() -> {
                     if (gen != generation || !phase.equals(STARTING)) return;
                     asked = true;
@@ -452,6 +476,55 @@ public final class MusicService extends Service {
                 ui.post(() -> { if (gen == generation) fail("start: " + e); });
             }
         });
+    }
+
+    /** Does any music leave the phone? */
+    private boolean audible() {
+        for (AudioPlaybackConfiguration c : getSystemService(AudioManager.class).getActivePlaybackConfigurations()) {
+            if (c.getAudioAttributes().getUsage() == AudioAttributes.USAGE_MEDIA) return true;
+        }
+        return false;
+    }
+
+    /** From the first song, or where the player before got stuck. */
+    private void playFrom(JSONObject what, Resume at, String dev) throws Exception {
+        if (at != null) {
+            what.put("offset", new JSONObject().put("uri", at.uri)).put("position_ms", at.position);
+            try {
+                retry(() -> account.api("PUT", "/me/player/play?device_id=" + dev, what));
+                return;
+            } catch (Account.Refused e) {
+                Log.w(TAG, "not from the same song: " + e.code);
+                what.remove("position_ms");
+            }
+        }
+        what.put("offset", new JSONObject().put("position", 0));
+        retry(() -> account.api("PUT", "/me/player/play?device_id=" + dev, what));
+    }
+
+    private void modes(Resume at, int repeat, String dev) throws Exception {
+        retry(() -> account.api("PUT", "/me/player/shuffle?state=" + (at != null && at.shuffle) + "&device_id=" + dev, null));
+        retry(() -> account.api("PUT", "/me/player/repeat?state=" + REPEATS[at != null ? at.repeat : repeat]
+                + "&device_id=" + dev, null));
+    }
+
+    /** The player is stuck, and only a new one asks for the song again. The sleep timer goes on. */
+    private void rescue() {
+        trouble = "silent for " + Silence.MAX_MS / 1000 + " s";
+        Log.w(TAG, trouble + ", trying a new player");
+        if (!silence.rescue()) {
+            fail("no music, " + trouble);
+            return;
+        }
+        if (phase.equals(PLAYING)) resume = new Resume(source, silence.position(track), shuffle, repeat);
+        generation++;
+        asked = changingMode = false;
+        step = "loading the player again";
+        closePlayer();
+        phase(STARTING);
+        ui.removeCallbacks(startTimeout);
+        ui.postDelayed(startTimeout, START_TIMEOUT_MS);
+        openPlayer(); // goes on in ready()
     }
 
     /**
@@ -508,7 +581,7 @@ public final class MusicService extends Service {
     private void clearSong() {
         position = duration = repeat = 0;
         shuffle = false;
-        title = artist = cover = track = "";
+        title = artist = cover = track = source = "";
         art = null;
     }
 
@@ -699,6 +772,21 @@ public final class MusicService extends Service {
             });
         }
 
+        /** The answer to check(). */
+        @JavascriptInterface
+        public void sound(boolean wanted, boolean loading, String uri, int position) {
+            ui.post(() -> {
+                if (web == null || !phase.equals(STARTING) && !phase.equals(PLAYING)) return;
+                if (!wanted) {
+                    silence.pause();
+                    return;
+                }
+                // "Loaded" isn't enough: with the rest of a song missing, the player says so too.
+                if (silence.stuck(loading || !audible(), uri, position, SystemClock.elapsedRealtime())) rescue();
+                else if (!loading && phase.equals(STARTING)) js("send()");
+            });
+        }
+
         @JavascriptInterface
         public void state(String json) {
             ui.post(() -> {
@@ -724,11 +812,12 @@ public final class MusicService extends Service {
         if (wanted.matches(SONG)) {
             // Its own song first; after that whatever Spotify plays next, in any context.
             // (linked_from: Spotify may play another market's copy of it, with its own uri)
-            if (!songSeen && !uri.equals(wanted) && !wanted.equals(s.optString("asked"))) return;
+            String first = resume == null ? wanted : resume.uri;
+            if (!songSeen && !uri.equals(first) && !first.equals(s.optString("asked"))) return;
             songSeen = true;
         } else if (!wanted.equals(s.optString("context"))) return; // still the playlist before
         if (phase.equals(STARTING) && !asked) return; // from before our request, maybe another device's
-        if (phase.equals(STARTING) && paused) return;
+        if (phase.equals(STARTING) && (paused || s.optBoolean("loading"))) return; // not heard yet
         ui.removeCallbacks(startTimeout);
         if (phase.equals(STARTING)) report("playing", "", false);
         if (sleep.trackEnded(track, uri)) {
@@ -744,6 +833,7 @@ public final class MusicService extends Service {
         artist = s.optString("artist");
         if (!uri.equals(track)) {
             track = uri;
+            source = s.isNull("asked") ? uri : s.optString("asked");
             art = null;
             loadArt(s.optJSONArray("covers"));
         }
