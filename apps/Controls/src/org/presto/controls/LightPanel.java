@@ -29,7 +29,7 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
     private boolean adaptive;
 
     /** What Home's version takes besides its gaps, and the gaps, dp. */
-    static final float CONTROLS = 48 + 24 + 48 + 100, GAPS = 29 + 6 + 20;
+    static final float CONTROLS = 48 + 24 + 48 + 100, GAPS = 33 + 8 + 24;
 
     /** open: what the heading leads to, on Home; null on the Lights screen. side: free at the edges, dp. */
     LightPanel(KioskActivity a, Runnable open, float squeeze, float side) {
@@ -62,18 +62,18 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
         values.addView(a.label("Brightness", compact ? 16 : 18, Look.GRAY), a.share());
         percent = Look.text(a, "", compact ? 19 : 30, Look.GRAY, 0.9f);
         values.addView(percent);
-        v.gap(compact ? 29 : 33).add(values, a.line(compact ? 24 : 36));
+        v.gap(33).add(values, a.line(compact ? 24 : 36));
         level = new Slider(a, "Brightness", compact ? 11 : 15, compact ? 27 : 33, Look.GRAY).onMove(lights::brightness, false);
         level.setMin(1);
         level.setMax(100);
-        v.gap(compact ? 6 : 12).add(level, 48);
+        v.gap(compact ? 8 : 12).add(level, 48);
         TextView name = null;
         if (!compact) {
             name = Look.text(a, "Presets", 21, Look.WHITE, 0.8f);
             v.gap(37).add(name, a.line(28));
         }
         presets = a.column();
-        v.gap(20).add(presets, compact ? 80 + a.line(20) : -2);
+        v.gap(compact ? 24 : 20).add(presets, compact ? 80 + a.line(20) : -2);
         needLights = name == null ? new View[] {power, values, level, presets} : new View[] {power, values, level, presets, name};
 
         // Over the place of the controls, so nothing below moves.

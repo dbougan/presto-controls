@@ -253,8 +253,7 @@ public final class MusicActivity extends KioskActivity {
     /** A column under the usual top row. */
     private Stack page(String title, Runnable back) {
         Stack v = new Stack(this, 1, 26);
-        v.wide(new View(this), top());
-        v.wide(header(title, back, null), 48);
+        header(v, title, back, null);
         return v;
     }
 
@@ -772,11 +771,10 @@ public final class MusicActivity extends KioskActivity {
     private ImageView timerIcon;
 
     private View tall(View right, View about, View source, View times, View play, View actions) {
-        float controls = top() + 48 + line(69) + 38 + 5 + line(18) + 72 + 91 + 57 + 12, gaps = 30 + 30 + 11 + 11 + 25 + 37 + 34;
-        float side = Math.max(140, Math.min(258, roomHeight() - controls - gaps * 0.6f)); // the cover gives way before the gaps do
+        float controls = top() + (holeMiddle() > 0 ? 0 : 48) + line(69) + 38 + 5 + line(18) + 72 + 91 + 57 + 12, gaps = 30 + 30 + 11 + 11 + 25 + 37 + 34;
+        float side = Math.max(140, Math.min(300, roomHeight() - controls - gaps * 0.6f)); // the cover gives way before the gaps do
         Stack v = new Stack(this, squeeze(controls + side, gaps), 26);
-        v.wide(new View(this), top());
-        v.wide(header("", this::finish, right), 48);
+        header(v, "", this::finish, right);
         FrameLayout art = new FrameLayout(this);
         art.addView(NowPlaying.cover(this, music, 18), new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.CENTER));
         v.gap(30).add(art, side);
@@ -796,8 +794,7 @@ public final class MusicActivity extends KioskActivity {
     private View wide(View right, View about, View source, View times, View play, View actions) {
         float half = Math.min(400, (roomWidth() - 40) / 2), side = Math.max(100, Math.min(half, roomHeight() - 56 - line(69) - 48 - 16));
         Stack v = new Stack(this, 1, 0);
-        v.wide(new View(this), 8);
-        v.wide(header("", this::finish, right), 48);
+        header(v, "", this::finish, right);
         LinearLayout both = new LinearLayout(this);
         both.setGravity(Gravity.CENTER_HORIZONTAL);
         Stack song = new Stack(this, 1, 0);

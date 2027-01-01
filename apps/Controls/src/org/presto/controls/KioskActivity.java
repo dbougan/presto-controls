@@ -387,13 +387,19 @@ abstract class KioskActivity extends Activity {
         return new Pill(this, 0, 0, 0, text, 16, Look.MEDIUM, 18, 0, run);
     }
 
-    /** Back at the left, a title in the middle, and what a screen has at the right (or null). */
-    final View header(String title, Runnable back, View right) {
+    /**
+     * The top of a screen: Back at the left and what it has at the right (or null), level with the hole in the
+     * screen and the title below it; all in one row if the hole is elsewhere. Without a title it is less high.
+     */
+    final void header(Stack v, String title, Runnable back, View right) {
+        boolean above = holeMiddle() > 0;
+        float height = above && title.isEmpty() ? top() : top() + 48;
+        int row = dp(above ? holeMiddle() - 24 : top());
         FrameLayout f = new FrameLayout(this);
         TextView t = Look.text(this, title, 21, Look.WHITE, Look.STRONG);
         t.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -1);
-        tp.setMargins(dp(100), 0, dp(100), 0);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM);
+        tp.leftMargin = tp.rightMargin = dp(above ? 26 : 100);
         f.addView(t, tp);
         LinearLayout b = row();
         b.setPadding(dp(20.5f), 0, dp(20), 0);
@@ -403,9 +409,15 @@ abstract class KioskActivity extends Activity {
         word.setPadding(dp(5.5f), 0, 0, 0);
         b.addView(word);
         tap(b, back);
-        f.addView(b, new FrameLayout.LayoutParams(-2, -1, Gravity.START));
-        if (right != null) f.addView(right, new FrameLayout.LayoutParams(-2, -1, Gravity.END));
-        return f;
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, dp(48), Gravity.START);
+        bp.topMargin = row;
+        f.addView(b, bp);
+        if (right != null) {
+            FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-2, dp(48), Gravity.END);
+            rp.topMargin = row;
+            f.addView(right, rp);
+        }
+        v.wide(f, height);
     }
 
     // ---------------------------------------------------------------- the room on the screen, in dp

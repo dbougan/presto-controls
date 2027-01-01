@@ -100,18 +100,18 @@ public final class HomeActivity extends KioskActivity {
 
     private View tall() {
         float tile = (roomWidth() - 52 - 24) / 3, music = Math.max(125 + 72, 27 + line(22) + tile + 12 + line(20) + 2);
-        float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, 49 + LightPanel.GAPS + 40 + 35 + 13 + 30);
+        float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, 20 + LightPanel.GAPS + 47 + 42 + 14 + 36);
         Stack v = new Stack(this, f, 26);
         v.gap(0).wide(corners(), top());
         v.wide(titleRow(), 48);
         v.wide(status, -2);
-        v.gap(49).wide(new LightPanel(this, this::openLights, f, 26), -2);
-        v.gap(40).line();
-        v.gap(35).add(musicHead(), 48);
+        v.gap(20).wide(new LightPanel(this, this::openLights, f, 26), -2);
+        v.gap(47).line();
+        v.gap(42).add(musicHead(), 48);
         quickTile = tile;
-        v.gap(13).wide(playback, music);
+        v.gap(14).wide(playback, music);
         volume = new VolumePanel(this, 26);
-        v.gap(30).wide(volume, -2);
+        v.gap(36).wide(volume, -2);
         settingsChanged();
         return scroll(v);
     }
@@ -127,7 +127,7 @@ public final class HomeActivity extends KioskActivity {
         LinearLayout both = new LinearLayout(this);
         both.setClipChildren(false);
         both.setGravity(Gravity.CENTER_HORIZONTAL);
-        both.addView(new LightPanel(this, this::openLights, 1, 0), new LinearLayout.LayoutParams(dp(column), -2));
+        both.addView(new LightPanel(this, this::openLights, 0.85f, 0), new LinearLayout.LayoutParams(dp(column), -2));
         View rule = new View(this);
         rule.setBackgroundColor(Look.EDGE);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(1), dp(275));
@@ -169,12 +169,12 @@ public final class HomeActivity extends KioskActivity {
     /** The room's name in the middle, with the corner icons beside it if the front camera isn't above. */
     private View titleRow() {
         FrameLayout f = new FrameLayout(this);
-        name = Look.text(this, "", 21, Look.WHITE, Look.STRONG);
+        name = Look.text(this, "", 26, Look.WHITE, Look.STRONG);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(false); // a "single line" is cut off instead of getting smaller
         name.setMaxLines(1);
-        name.setAutoSizeTextTypeUniformWithConfiguration(14, 21, 1, TypedValue.COMPLEX_UNIT_SP);
-        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(28), Gravity.CENTER_VERTICAL);
+        name.setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1, TypedValue.COMPLEX_UNIT_SP);
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(36), Gravity.CENTER_VERTICAL);
         int beside = dp(holeMiddle() > 0 ? 26 : 66);
         np.setMargins(beside, 0, beside, 0);
         f.addView(name, np);

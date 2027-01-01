@@ -86,8 +86,7 @@ public final class LightsActivity extends KioskActivity implements Lights.Listen
         warmth = null;
         room = roomName();
         Stack v = new Stack(this, 1, 26);
-        v.wide(new View(this), top());
-        v.wide(header(room, this::finish, null), 48);
+        header(v, room, this::finish, null);
         v.gap(landscape() ? 16 : 48).wide(new LightPanel(this, null, landscape() ? 0.6f : 1, 26), -2);
         Stack more = new Stack(this, 1, 26);
         advanced = more;
