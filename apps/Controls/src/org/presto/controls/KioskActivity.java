@@ -411,6 +411,9 @@ abstract class KioskActivity extends Activity {
     /** From the top to a screen's first row, which has something in the middle: below the front camera. */
     final float top() { return landscape() ? 8 : Math.max(32, camera.top / density() - 4); }
 
+    /** How far down the front camera's middle is; 0 if it isn't at the top. */
+    final float holeMiddle() { return camera.top / 2f / density(); }
+
     /** The height of a line of text: more for someone who set the text larger. */
     final float line(float dp) { return dp * Math.max(1, getResources().getConfiguration().fontScale); }
 

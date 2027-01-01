@@ -20,12 +20,15 @@ import java.util.List;
 
 /** The room remote. Only the music area changes when the track or its art arrives. */
 public final class HomeActivity extends KioskActivity {
+    private static final long ABOUT_MS = 2 * 60_000; // untouched: the card closes, and the screen is as dark as before
     private TextView name, status;
     private FrameLayout playback;
     private float quickTile; // a favorite's cover, dp
     private VolumePanel volume;
     private Music music;
     private boolean wifi = true;
+    private boolean about; // the card with the code to scan is open
+    private final Runnable closeAbout = () -> showAbout(false);
     private final Runnable musicChanged = this::refreshMusic;
     private final ConnectivityManager.NetworkCallback net = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network n) { setWifi(true); }
@@ -57,6 +60,7 @@ public final class HomeActivity extends KioskActivity {
 
     @Override protected void onStop() {
         music.unlisten(musicChanged);
+        showAbout(false);
         super.onStop();
     }
 
@@ -66,13 +70,39 @@ public final class HomeActivity extends KioskActivity {
         super.onDestroy();
     }
 
-    @Override View content() { return landscape() ? wide() : tall(); }
+    @Override View content() {
+        View page = landscape() ? wide() : tall();
+        if (!about) return page;
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        FrameLayout both = new FrameLayout(this);
+        both.addView(page);
+        both.addView(new AboutCard(this, closeAbout));
+        return both;
+    }
+
+    private void showAbout(boolean show) {
+        ui.removeCallbacks(closeAbout);
+        if (about == show) return;
+        about = show;
+        if (show) ui.postDelayed(closeAbout, ABOUT_MS);
+        applyBrightness();
+        rebuild();
+    }
+
+    @Override boolean scanningCode() { return about; }
+
+    @Override void touched() {
+        super.touched();
+        if (!about) return;
+        ui.removeCallbacks(closeAbout);
+        ui.postDelayed(closeAbout, ABOUT_MS);
+    }
 
     private View tall() {
         float tile = (roomWidth() - 52 - 24) / 3, music = Math.max(125 + 72, 27 + line(22) + tile + 12 + line(20) + 2);
         float f = squeeze(top() + 48 + LightPanel.CONTROLS + 1 + 48 + music + 91 + 8, 49 + LightPanel.GAPS + 40 + 35 + 13 + 30);
         Stack v = new Stack(this, f, 26);
-        v.gap(0).wide(new View(this), top());
+        v.gap(0).wide(corners(), top());
         v.wide(titleRow(), 48);
         v.wide(status, -2);
         v.gap(49).wide(new LightPanel(this, this::openLights, f, 26), -2);
@@ -119,7 +149,24 @@ public final class HomeActivity extends KioskActivity {
         return scroll(v);
     }
 
-    /** The room's name in the middle, the gear at the right. */
+    /** About at the left and Settings at the right, level with the front camera between them. */
+    private View corners() {
+        FrameLayout f = new FrameLayout(this);
+        if (holeMiddle() > 0) corners(f, Gravity.TOP, 15, holeMiddle() - IconButton.TOUCH / 2f);
+        return f;
+    }
+
+    private void corners(FrameLayout f, int gravity, float side, float down) {
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-2, -2, Gravity.START | gravity);
+        ap.setMargins(dp(side), dp(down), 0, 0);
+        f.addView(new IconButton(this, R.drawable.ic_info, "About Presto", 25, Look.GRAY, () -> showAbout(true)), ap);
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | gravity);
+        gp.setMargins(0, dp(down), dp(side), 0);
+        f.addView(new IconButton(this, R.drawable.ic_gear, "Settings", 25, Look.GRAY,
+                () -> startActivity(new Intent(this, SettingsActivity.class))), gp);
+    }
+
+    /** The room's name in the middle, with the corner icons beside it if the front camera isn't above. */
     private View titleRow() {
         FrameLayout f = new FrameLayout(this);
         name = Look.text(this, "", 21, Look.WHITE, Look.STRONG);
@@ -128,12 +175,10 @@ public final class HomeActivity extends KioskActivity {
         name.setMaxLines(1);
         name.setAutoSizeTextTypeUniformWithConfiguration(14, 21, 1, TypedValue.COMPLEX_UNIT_SP);
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dp(28), Gravity.CENTER_VERTICAL);
-        np.setMargins(dp(66), 0, dp(66), 0);
+        int beside = dp(holeMiddle() > 0 ? 26 : 66);
+        np.setMargins(beside, 0, beside, 0);
         f.addView(name, np);
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        gp.rightMargin = dp(landscape() ? 0 : 15);
-        f.addView(new IconButton(this, R.drawable.ic_gear, "Settings", 25, Look.GRAY,
-                () -> startActivity(new Intent(this, SettingsActivity.class))), gp);
+        if (holeMiddle() == 0) corners(f, Gravity.CENTER_VERTICAL, landscape() ? 0 : 15, 0);
         status = label("", 15, Look.AMBER);
         status.setGravity(Gravity.CENTER);
         setWifi(wifi);
@@ -212,5 +257,5 @@ public final class HomeActivity extends KioskActivity {
         status.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
-    @Override public void onBackPressed() {}
+    @Override public void onBackPressed() { showAbout(false); }
 }

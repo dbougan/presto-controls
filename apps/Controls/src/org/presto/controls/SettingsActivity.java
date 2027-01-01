@@ -5,17 +5,14 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ImageView;
-import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 
-/** Speaker, About and local day/night brightness. */
+/** Speaker and local day/night brightness. */
 public final class SettingsActivity extends KioskActivity {
     private static final long RETURN_AFTER_MS = 2 * 60_000; // untouched: back to the home screen
-    private boolean about;
     private int listY; // how far down the page is; it is built again at every change
     private Speaker speaker;
     private boolean confirmForget;
@@ -57,11 +54,6 @@ public final class SettingsActivity extends KioskActivity {
         v.gap(landscape() ? 16 : 44).add(section(R.drawable.ic_speaker, 27, "Bluetooth speaker"), 48);
         speaker(v);
         v.gap(20).line();
-        LinearLayout more = link("About Presto", 20, Look.WHITE, 0.75f, () -> showAbout(true));
-        more.addView(Look.icon(this, R.drawable.ic_info, Look.GRAY), 0, new LinearLayout.LayoutParams(dp(26), dp(24)));
-        more.getChildAt(1).setPadding(dp(15), 0, 0, 0);
-        v.gap(23).add(more, 48);
-        v.gap(23).line();
         v.gap(34).add(section(R.drawable.ic_sun, 26, "Screen brightness"), 48);
         displaySlider(v.gap(25), "Day", "7 am – 9 pm", false);
         displaySlider(v.gap(32), "Night", "9 pm – 7 am", true);
@@ -69,25 +61,7 @@ public final class SettingsActivity extends KioskActivity {
         ScrollView page = scroll(v);
         if (listY > 0) page.post(() -> page.scrollTo(0, listY));
         page.setOnScrollChangeListener((x, l, t, ol, ot) -> listY = t);
-        if (!about) return page;
-        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        page.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.addView(page);
-        View shade = new View(this);
-        shade.setBackgroundColor(0xb7000000);
-        shade.setContentDescription("Close");
-        tap(shade, () -> showAbout(false));
-        overlay.addView(shade);
-        // No wider than the card, so a touch beside it reaches the shade.
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(Math.min(landscape() ? 640 : 356, roomWidth() - 28)),
-                -2, Gravity.CENTER);
-        ScrollView host = new ScrollView(this);
-        host.setVerticalScrollBarEnabled(false);
-        host.addView(aboutCard());
-        cp.topMargin = cp.bottomMargin = dp(8);
-        overlay.addView(host, cp);
-        return overlay;
+        return page;
     }
 
     /** The speaker's part: which one, how it is, and what can be done. */
@@ -145,63 +119,7 @@ public final class SettingsActivity extends KioskActivity {
         v.gap(8).add(slider, 48);
     }
 
-    @Override boolean scanningCode() { return about; }
-
-    @Override public void onBackPressed() {
-        if (about) showAbout(false);
-        else finish();
-    }
-
-    private void showAbout(boolean show) {
-        about = show;
-        applyBrightness();
-        rebuild();
-    }
-
-    private View aboutCard() {
-        boolean wide = landscape();
-        LinearLayout card = wide ? row() : column();
-        card.setGravity(Gravity.CENTER);
-        card.setClickable(true); // a touch on it doesn't close it
-        card.setAccessibilityPaneTitle("About Presto");
-        card.setBackground(Look.shape(this, 0xff171719, 0xff333336, 30));
-        card.setPadding(dp(24), dp(24), dp(24), dp(25));
-        ImageView qr = new ImageView(this);
-        qr.setImageResource(R.drawable.presto_source);
-        qr.setContentDescription("QR code for Presto on GitHub");
-        qr.setPadding(dp(8), dp(8), dp(8), dp(8));
-        qr.setBackground(Look.shape(this, 0xffffffff, 0, 17));
-        LinearLayout.LayoutParams code = new LinearLayout.LayoutParams(dp(201), dp(201));
-        Stack words = new Stack(this, 1, 0);
-        words.setGravity(Gravity.CENTER_HORIZONTAL);
-        words.add(centred(Look.text(this, "Presto", 32, Look.WHITE, 1.1f)), line(wide ? 40 : 50));
-        TextView what = centred(words("An open-source remote for this room. Control the lights with Home Assistant and play music with Spotify.",
-                16, 0xffc3c3c8));
-        what.setLineHeight(dp(25));
-        what.setPadding(dp(8), 0, dp(8), 0);
-        words.gap(wide ? 4 : 10).add(what, -2);
-        if (wide) {
-            card.addView(qr, code);
-            LinearLayout.LayoutParams wp = share();
-            wp.leftMargin = dp(24);
-            card.addView(words, wp);
-        } else {
-            FrameLayout place = new FrameLayout(this);
-            place.addView(qr, new FrameLayout.LayoutParams(dp(201), dp(201), Gravity.CENTER));
-            words.gap(24).add(place, 201);
-            card.addView(words, new LinearLayout.LayoutParams(-1, -2));
-        }
-        words.gap(wide ? 8 : 26).add(centred(Look.text(this, "Scan to view the code", 17, Look.WHITE, 0.75f)), line(22));
-        words.gap(6).add(centred(label("github.com/dbougan/presto-os", 15, Look.GRAY)), line(20));
-        words.gap(wide ? 12 : 26).add(new Pill(this, 0, 0, 0, "Done", 17, 0.9f, 17, 0, () -> showAbout(false))
-                .paint(0, Look.AMBER, 0xff33261a, 0xff6e502f), 56);
-        return card;
-    }
-
-    private static TextView centred(TextView t) {
-        t.setGravity(Gravity.CENTER);
-        return t;
-    }
+    @Override public void onBackPressed() { finish(); }
 
     private View section(int icon, float size, String name) {
         LinearLayout v = row();

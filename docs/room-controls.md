@@ -55,8 +55,8 @@ timer running. Stopping playback or restarting the player process clears it.
 
 ## Display and About
 
-The gear opens Settings. Day brightness applies from 7 am to 9 pm local time.
-**About Presto** temporarily raises brightness for scanning and links to
+The gear at the top of Home opens Settings. Day brightness applies from 7 am to 9 pm local time.
+**About Presto**, the circled i opposite the gear, temporarily raises brightness for scanning and links to
 [the Presto source](https://github.com/dbougan/presto-os).
 
 ## Checks before rollout
