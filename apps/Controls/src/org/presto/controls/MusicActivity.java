@@ -710,6 +710,7 @@ public final class MusicActivity extends KioskActivity {
         ImageView watch = Look.icon(this, R.drawable.ic_timer, Look.GRAY);
         right.addView(watch, new LinearLayout.LayoutParams(dp(20), dp(20)));
         timer = label("", 17, Look.GRAY);
+        timer.setFontFeatureSettings("tnum"); // digits of one width: nothing moves as it counts
         timer.setPadding(dp(9), 0, 0, 0);
         right.addView(timer);
         right.setContentDescription("Sleep timer");
@@ -742,6 +743,7 @@ public final class MusicActivity extends KioskActivity {
         progress.setContentDescription("Song progress");
         LinearLayout times = row();
         time = label("", 14, Look.GRAY);
+        time.setFontFeatureSettings("tnum"); // digits of one width: nothing moves as it counts
         times.addView(time, share());
         whole = label("", 14, Look.GRAY);
         times.addView(whole);
