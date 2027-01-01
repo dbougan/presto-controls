@@ -22,8 +22,10 @@ import java.util.concurrent.Executors;
  */
 final class Lights {
     static final int MIN_KELVIN = 2000, MAX_KELVIN = 6500;
-    /** After a change, what was asked for is shown for this long: the bulbs report back with a delay. */
-    private static final long HOLD_MS = 900;
+    /** For this long after a change, the screen shows what was asked for, and only a reading that fits it counts. */
+    private static final long SETTLE_MS = 4_000;
+    /** The first question after a change, for a room without live news. */
+    private static final long ASK_AFTER_MS = 1_000;
     /** Sliders send at most this often. */
     private static final long SEND_EVERY_MS = 300;
 
@@ -49,12 +51,31 @@ final class Lights {
 
     /** What the screen shows. color is -1 for white light. */
     static final class State {
-        boolean loaded, available, on, adaptive, live, pending;
+        boolean loaded, available, on, adaptive, live;
         String id = "";
         String error = "";
+        private Preset chosen; // tapped here, and the room hasn't become something else since
+        private LightSetting became; // what the room made of it; null: not settled yet
 
-        boolean matches(Preset p) {
-            return on && !pending && new LightSetting(brightness, kelvin, color).matches(p.brightness, p.kelvin, p.colors);
+        LightSetting setting() { return new LightSetting(brightness, kelvin, color); }
+
+        /** At once after a tap. Otherwise if the room looks like it. */
+        boolean lit(Preset p) {
+            return on && (chosen != null ? chosen.equals(p) : setting().matches(p.brightness, p.kelvin, p.colors));
+        }
+
+        private void choose(Preset p) {
+            chosen = p;
+            became = null;
+        }
+
+        /** Bulbs may not manage a preset exactly, so what counts is that the room stays as it became. */
+        private void settled() {
+            if (chosen == null) return;
+            LightSetting now = setting();
+            if (!on || Math.abs(now.level() - chosen.brightness) > 10
+                    || became != null && !now.still(became, chosen.colors.length > 1)) choose(null);
+            else if (became == null) became = now;
         }
         String room = "";
         int brightness = 100, kelvin, color = -1;
@@ -70,7 +91,13 @@ final class Lights {
     private int revision;
     private int idle; // questions in a row without lights
     private boolean asking, again;
-    private final Runnable settle = this::refresh;
+    private final Runnable settle = new Runnable() {
+        @Override public void run() {
+            long left = settleAt - SystemClock.uptimeMillis();
+            if (left > 0) ui.postDelayed(this, left);
+            refresh();
+        }
+    };
     private final Runnable remember = this::remember;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -83,7 +110,9 @@ final class Lights {
     };
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
-    private long holdUntil; // ui thread
+    private LightGoal goal; // ui thread; null: any reading counts
+    private long settleAt; // ui thread
+    private int commands;
     final State state = new State(); // ui thread only
 
     // Slider values waiting to be sent (ui thread).
@@ -153,6 +182,8 @@ final class Lights {
     }
 
     void adaptive() {
+        goal = null; // the script decides
+        state.choose(null);
         command(new JSONObjectBuilder().put("action", "adaptive").o);
     }
 
@@ -184,6 +215,8 @@ final class Lights {
 
     void on(boolean on) {
         state.on = on;
+        goal = on ? LightGoal.ON : LightGoal.OFF;
+        state.choose(null);
         command(new JSONObjectBuilder().put("action", on ? "on" : "off").o);
     }
 
@@ -191,13 +224,17 @@ final class Lights {
         state.on = true;
         state.brightness = p.brightness;
         state.kelvin = p.kelvin;
-        state.color = p.kelvin != 0 || p.colors.length == 0 ? -1 : p.colors[0];
+        state.color = p.kelvin != 0 || p.colors.length != 1 ? -1 : p.colors[0];
+        goal = new LightGoal(true, p.brightness, p.kelvin, state.color);
+        state.choose(p);
         command(new JSONObjectBuilder().put("action", "preset").put("preset", p.name).o);
     }
 
     void brightness(int pct) {
         state.on = true;
         state.brightness = pct;
+        goal = goal().withLevel(pct);
+        state.choose(null);
         pendingBrightness = pct;
         schedule();
     }
@@ -206,6 +243,8 @@ final class Lights {
         state.on = true;
         state.kelvin = k;
         state.color = -1;
+        goal = goal().withWhite(k);
+        state.choose(null);
         pendingKelvin = k;
         pendingColor = -1;
         schedule();
@@ -215,10 +254,17 @@ final class Lights {
         state.on = true;
         state.kelvin = 0;
         state.color = rgb;
+        goal = goal().withColor(rgb);
+        state.choose(null);
         pendingColor = rgb;
         pendingKelvin = 0;
         schedule();
     }
+
+    private boolean settling() { return goal != null && SystemClock.uptimeMillis() < settleAt; }
+
+    /** What was asked for just now still counts beside the next change. */
+    private LightGoal goal() { return settling() ? goal : LightGoal.ON; }
 
     private void schedule() {
         hold();
@@ -252,20 +298,24 @@ final class Lights {
     }
 
     private void hold() {
-        state.pending = true;
         revision++;
         ui.removeCallbacks(remember);
-        holdUntil = SystemClock.uptimeMillis() + HOLD_MS;
+        settleAt = SystemClock.uptimeMillis() + SETTLE_MS;
         ui.removeCallbacks(settle);
-        ui.postDelayed(settle, HOLD_MS + 100);
+        ui.postDelayed(settle, ASK_AFTER_MS);
     }
 
     private void send(JSONObject cmd) {
-        int before = revision;
+        int before = revision, number = ++commands;
         net.execute(() -> {
             JSONObject result = system.lights(cmd);
             ui.post(() -> {
-                if (before == revision) deliver(result);
+                boolean failed = result == null || !result.optBoolean("available");
+                if (failed && number == commands && !sendScheduled) { // show what the room really is
+                    goal = null;
+                    state.choose(null);
+                    deliver(result);
+                } else if (before == revision) deliver(result);
             });
         });
     }
@@ -280,18 +330,23 @@ final class Lights {
             ui.postDelayed(poll, 2_000);
         }
         state.error = j == null ? "Server unreachable" : j.optString("problem", "Lights unavailable");
-        if (j != null && state.available && SystemClock.uptimeMillis() >= holdUntil && !sendScheduled) {
-            state.pending = false;
+        if (j != null && state.available && !sendScheduled) {
             state.room = j.optString("room");
             state.id = j.optString("room_id", state.room);
             state.adaptive = j.optBoolean("adaptive");
             state.presets = presets(j.optJSONArray("presets"));
-            state.on = j.optBoolean("on");
-            if (state.on) state.brightness = Math.max(1, Math.min(100, j.optInt("brightness_pct", state.brightness)));
-            state.kelvin = j.optInt("kelvin");
-            state.color = parseColor(j.optString("color"));
-            ui.removeCallbacks(remember);
-            if (state.on) ui.postDelayed(remember, 600);
+            boolean on = j.optBoolean("on");
+            LightSetting now = new LightSetting(on ? Math.max(1, Math.min(100, j.optInt("brightness_pct", state.brightness)))
+                    : state.brightness, j.optInt("kelvin"), parseColor(j.optString("color")));
+            if (!settling() || goal.fits(on, now)) {
+                state.on = on;
+                state.brightness = now.level();
+                state.kelvin = now.kelvin();
+                state.color = now.rgb();
+                if (!settling()) state.settled();
+                ui.removeCallbacks(remember);
+                if (on) ui.postDelayed(remember, 600);
+            }
         }
         changed();
     }

@@ -14,7 +14,9 @@ first three room presets. The defaults are Bright (100%, 4000 K), Relax
 (40%, 2700 K), Nightlight (5%, 2000 K) and, on the Lights screen, Party
 (four colors spread over the bulbs, 70%).
 
-The highlighted preset reflects a room reading within two percentage points of the
+A tapped preset is highlighted at once and stays so until the room changes, also
+when the bulbs can't reach it exactly or it has several colors. Without a tap on
+this phone, the highlight reflects a room reading within two percentage points of the
 preset and within 100 K for white light. Small RGB differences are tolerated.
 A room average cannot confirm a multicolor pattern. Adaptive triggers a
 script, so it never stays highlighted.
@@ -27,8 +29,9 @@ Wall switch changes reach the phone through Home Assistant and the control
 channel. The app refreshes every 20 seconds as a backstop and every two
 seconds when the server reports that its live subscription is down. While the
 lights are unavailable it slows down to every 20 seconds. Connection
-loss can take time to detect. A local adjustment has a short settling period
-before the room reading takes over.
+loss can take time to detect. For four seconds after a local adjustment, room
+readings that don't fit it are ignored: bulbs report late and one by one. Then
+the room reading takes over. If a command fails, that happens at once.
 
 The eight colors look softer on the screen than what the lights get, which is
 the full color. The phone’s own text size setting applies to every screen.

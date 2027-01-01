@@ -165,7 +165,7 @@ final class LightPanel extends FrameLayout implements Lights.Listener {
             restore.setEnabled(lights.canRestore());
             restore.setAlpha(restore.isEnabled() ? 1 : 0.5f);
         }
-        for (Tile t : tiles) t.show(s.matches(t.preset));
+        for (Tile t : tiles) t.show(s.lit(t.preset));
     }
 
     /** A preset: a picture of its light, its name and, with room for it, its brightness. */

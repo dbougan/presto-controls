@@ -8,6 +8,12 @@ record LightSetting(int level, int kelvin, int rgb) {
         return colors.length == 1 && rgb >= 0 && close(rgb, colors[0]);
     }
 
+    /** Still what the room became after a preset? With several colors only the level counts, and that it is a color. */
+    boolean still(LightSetting then, boolean pattern) {
+        if (Math.abs(level - then.level) > 2 || rgb < 0 != then.rgb < 0) return false;
+        return pattern || (rgb < 0 ? Math.abs(kelvin - then.kelvin) <= 100 : close(rgb, then.rgb));
+    }
+
     static boolean close(int a, int b) {
         int d = 0;
         for (int sh = 0; sh <= 16; sh += 8) d += Math.abs(((a >> sh) & 255) - ((b >> sh) & 255));
